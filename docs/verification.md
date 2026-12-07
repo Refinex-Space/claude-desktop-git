@@ -227,7 +227,34 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 | Quiet at session start on a non-Desktop surface | B | `session.start` returns early when `surfaces` lacks `desktop` |
 | Widget glance | B | engine: *a minimized widget shows a glance and opens the full panel*. The real host only ever drew `placement: dock` |
 | Close / reload, state shape migration | B | `ui.close` and `session.end` cancel the debounce; engine: *a value an earlier version stored is declined* |
-| Installable from this repository | B | `.claude-plugin/marketplace.json` with `source: "./"`; validate pass. **Not yet installed from GitHub** — the repository has not been pushed |
+| Installable from this repository | **A** | pushed to `Refinex-Space/claude-desktop-git` (public, `main`), then `claude plugin marketplace add Refinex-Space/claude-desktop-git` and `claude plugin install desktop-git@claude-desktop-git` — installed at user scope, enabled, all mod source present, `plugin validate` on the installed copy passes. See [Installed from GitHub](#installed-from-github) |
+
+## Installed from GitHub
+
+The repository was pushed and the mod installed from it, with the bundled 2.1.335 binary:
+
+```bash
+claude plugin marketplace add Refinex-Space/claude-desktop-git
+```
+
+→ cloned over HTTPS, marketplace validated, `Successfully added marketplace: claude-desktop-git (declared in user settings)`.
+
+```bash
+claude plugin install desktop-git@claude-desktop-git
+```
+
+→ `Successfully installed plugin: desktop-git@claude-desktop-git (scope: user)`. The five `userConfig` options are unset, so the manifest defaults apply.
+
+Checked afterwards:
+
+- `claude plugin list` → `desktop-git@claude-desktop-git`, version 0.1.0, scope user, **enabled**.
+- `claude plugin details desktop-git` → projected always-on token cost **~0** (the mod adds no prompt text).
+- The installed tree at `~/.claude/plugins/cache/claude-desktop-git/desktop-git/0.1.0/` carries `hooks/`, `src/`, `types/index.d.ts` and the manifest — the mod, not just a catalog entry.
+- `claude plugin validate` on that installed folder → **passed with warnings** (only `ICON_MISSING`; the earlier `README_TRIVIAL` finding is gone).
+
+The development symlink under the session's dev-mods folder was removed afterwards, so only the installed copy is loaded and there is no duplicate `desktop-git`.
+
+**Two things this does not settle.** The `/plugin install …` slash-command form was not typed at a prompt — the CLI equivalent was used, which is the same install machinery but not the same gesture. And validate reports `Hosts not declared: list what these parts reach under "network.hosts"`: that is a plugin-directory *submission* field, and a Git panel's remotes are whatever the user configured, so no fixed host list would be truthful. It does not block loading or use; it would need resolving before submitting to the directory.
 
 ## Not verified — and how to verify it
 
@@ -247,9 +274,9 @@ Item 1 is done (see [Observed in Desktop](#observed-in-desktop)). The rest needs
 
 Not run here. The CI matrix runs the unit and integration suites on `windows-latest`; the path handling is written to be separator-agnostic and `assertRelPath` refuses drive letters. No Windows result exists yet.
 
-### 3. Install from GitHub
+### 3. Install from GitHub — done
 
-The marketplace file is present and validates, but the repository has not been pushed, so `/plugin install desktop-git --marketplace Refinex-Space/claude-desktop-git` has not been exercised end to end.
+Settled; see [Installed from GitHub](#installed-from-github). What remains is typing `/plugin install desktop-git --marketplace Refinex-Space/claude-desktop-git` at a prompt instead of using the CLI, and resolving `network.hosts` before any plugin-directory submission.
 
 ### 4. Submodule recursion
 

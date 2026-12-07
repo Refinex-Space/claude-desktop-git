@@ -10,6 +10,14 @@ An IDE-grade Git source control panel for Claude Desktop, powered by the Claude 
 
 Answer `y` to add the marketplace, then pick a scope. Open the pane with `/git` (or `/git branches`, `/git log`, `/git stash`, `/git worktrees`).
 
+To pick up a later release, refresh the marketplace and update — `install` is idempotent by id and will not pull new code at the same version:
+
+```bash
+claude plugin marketplace update claude-desktop-git && claude plugin update desktop-git@claude-desktop-git
+```
+
+Then `/reload-plugins` in a running session, or restart the app.
+
 ## What it is, and what it is not
 
 - **A Claude Desktop mod.** It uses Function Hooks and the Mod UI API only. It does not patch the Desktop installer, inject into Electron, use private IPC, run a separate app, or open an external web page.

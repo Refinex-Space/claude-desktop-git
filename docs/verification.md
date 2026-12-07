@@ -300,7 +300,7 @@ The development symlink under the session's dev-mods folder was removed afterwar
 
 **Two things this does not settle.** The `/plugin install …` slash-command form was not typed at a prompt — the CLI equivalent was used, which is the same install machinery but not the same gesture. And validate reports `Hosts not declared: list what these parts reach under "network.hosts"`: that is a plugin-directory *submission* field, and a Git panel's remotes are whatever the user configured, so no fixed host list would be truthful. It does not block loading or use; it would need resolving before submitting to the directory.
 
-### Updating an installed copy — 0.1.0 → 0.2.0
+### Updating an installed copy — 0.1.0 → 0.2.0 → 0.2.1
 
 After the interface rework was pushed, the same binary was used to bring the installed copy up to date. What the mechanism actually does, recorded because it is not obvious:
 
@@ -322,14 +322,16 @@ claude plugin update desktop-git@claude-desktop-git
 
 → at version 0.1.0 unchanged, `already at the latest version (0.1.0)`. **Update keys on the version string**, so a release that changes code must change `version` in `.claude-plugin/plugin.json`. With the version bumped to 0.2.0 and pushed, the same command reported `updated from 0.1.0 to 0.2.0 for scope user`.
 
-Checked on the installed 0.2.0 folder, not on the working tree:
+Checked on the installed folder, not on the working tree, at each version:
 
-- `claude plugin list` → version **0.2.0**, scope user, **enabled**.
+- `claude plugin list` → version **0.2.1**, scope user, **enabled**.
 - `diff -r` against the repository → no differing file (only the repo's own `.claude/` and the host's `.in_use/` are extra; `types/` is generated per load).
 - `claude plugin validate <installed folder>` → **passed with warnings**.
-- `claude plugin test <installed folder>` → **32/32 pass** at 0.2.0, so the artifact that ships is the one that was tested.
+- `claude plugin test <installed folder>` → **32/32** at 0.2.0 and **33/33** at 0.2.1, so the artifact that ships is the one that was tested.
 
 The host reports `Restart to apply changes`; `/reload-plugins` reloads the mod in a running session.
+
+The last commit on `main` is documentation only, so the installed 0.2.1 code is identical to it; a docs-only commit does not need a version bump or a reinstall.
 
 ## Not verified — and how to verify it
 

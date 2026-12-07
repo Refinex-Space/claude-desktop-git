@@ -1,0 +1,18 @@
+{
+  "name": "claude-desktop-git",
+  "owner": {
+    "name": "Refinex-Space"
+  },
+  "metadata": {
+    "description": "An IDE-grade Git source control panel for Claude Desktop."
+  },
+  "plugins": [
+    {
+      "name": "desktop-git",
+      "source": "./",
+      "description": "An IDE-grade Git source control panel for Claude Desktop, powered by the Claude Code Mods API.",
+      "category": "developer-tools",
+      "keywords": ["git", "source-control", "desktop", "pane", "diff", "branch", "log"]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "desktop-git",
+  "version": "0.1.0",
+  "description": "An IDE-grade Git source control panel for Claude Desktop, powered by the Claude Code Mods API.",
+  "author": {
+    "name": "Refinex-Space"
+  },
+  "license": "MIT",
+  "keywords": ["git", "source-control", "desktop", "pane", "diff", "branch", "log"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "repoHooks": {
+      "type": "string",
+      "title": "Repository hooks",
+      "description": "Whether user-initiated commits run the repository's own Git hooks. 'repo' restores them (normal Git behaviour); 'host' keeps the host's hooks-off process policy.",
+      "options": ["repo", "host"],
+      "default": "repo"
+    },
+    "autoRefresh": {
+      "type": "string",
+      "title": "Automatic refresh",
+      "description": "Refresh the panel when a turn ends or a file tool runs. 'off' refreshes only on demand.",
+      "options": ["turn", "tool", "off"],
+      "default": "turn"
+    },
+    "autoFetch": {
+      "type": "boolean",
+      "title": "Fetch automatically",
+      "description": "Fetch the current branch's remote in the background. Off by default; network access always stays under your control.",
+      "default": false
+    },
+    "pageSize": {
+      "type": "number",
+      "title": "History page size",
+      "description": "Commits loaded per page in the Log view.",
+      "default": 120
+    },
+    "openOnStart": {
+      "type": "boolean",
+      "title": "Open the panel at session start",
+      "description": "Open the Git panel when a Desktop session starts. Off by default so the session keeps focus.",
+      "default": false
+    }
+  }
+}

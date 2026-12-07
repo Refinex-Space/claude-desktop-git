@@ -1,0 +1,21 @@
+{
+  "name": "claude-desktop-git",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An IDE-grade Git source control panel for Claude Desktop, powered by the Claude Code Mods API.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup:types": "node scripts/setup-types.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:integration": "node --test \"tests/integration/*.test.mjs\"",
+    "test:node": "node --test \"tests/unit/*.test.mjs\" \"tests/integration/*.test.mjs\"",
+    "test:mod": "node scripts/mod-cli.mjs test",
+    "validate": "node scripts/mod-cli.mjs validate",
+    "check": "node scripts/check.mjs"
+  }
+}

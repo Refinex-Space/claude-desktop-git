@@ -155,3 +155,11 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# --- claude-desktop-git ---
+# Engine-generated API declarations (rewritten on every mod load).
+.claude-plugin/types/
+# Local test scratch and fixtures.
+/.tmp/
+/tmp-repos/
+*.plugin

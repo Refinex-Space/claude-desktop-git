@@ -1,0 +1,67 @@
+name: CI
+
+# These are NOT GUI tests. They check the Git domain against real repositories
+# and the pure logic against fixed inputs, on macOS and Windows.
+#
+# The mod's hooks and drawing are checked with `claude plugin validate` and
+# `claude plugin test` against the binary Claude Desktop ships. That is not run
+# here: a hosted runner has no Desktop bundle, and checking a mod against a
+# different engine than the one that loads it gives false results in both
+# directions. See docs/research.md and docs/verification.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  domain:
+    name: ${{ matrix.os }} · domain tests (not GUI)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Git and Node versions
+        run: |
+          git --version
+          node --version
+
+      - name: Test identity fallback (each fixture sets its own)
+        run: |
+          git config --global user.email "ci@example.invalid"
+          git config --global user.name "CI"
+          git config --global init.defaultBranch main
+
+      - name: Unit tests (pure logic, no Git process)
+        run: node --test "tests/unit/*.test.mjs"
+
+      - name: Integration tests (real temporary repositories)
+        run: node --test "tests/integration/*.test.mjs"
+
+  manifest:
+    name: manifest and documents (not GUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Manifest, marketplace, hooks and required documents agree
+        run: node scripts/check-manifest.mjs

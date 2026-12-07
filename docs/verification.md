@@ -73,6 +73,14 @@ The table below is against the build observed in Desktop (`33c73df`), **except t
 | P2 | Ordinary cards carried accent-coloured borders, so everything looked equally urgent. | Insets are washes; colour is reserved for Git's own meanings | `hooks/ui/kit.tsx` `Panel` |
 | P3 | Clipped placeholders, two stacked search fields in History, and both `Close` and `Cancel` in one dialog. | Full-width fields with icons, one footer button per dialog | `hooks/ui/log.tsx`, `hooks/ui/dialogs.tsx` |
 
+### The stored selection, and one definition of the shape tag
+
+Changing what a selection *means* makes the value an older build stored unsafe to reuse: a reload that kept a multi-path selection would let `Stage` act on paths the new interface does not show. The atom's shape tag is the mechanism for exactly this — the engine's own doc says to bump it "when the code's idea of the value changed" — so it moved from `dg-1` to `dg-2`, and an old value reads as the initial instead of being reinterpreted. Settings survive it: `session.start` reads them from `$.store`.
+
+Bumping it exposed a duplication defect that had been harmless until then: `hooks/register.tsx` declared its own view atoms with the tag **hardcoded a second time**. The writing side moved to `dg-2` while the reading side still asked for `dg-1`, and the pane read nothing at all — 23 of 32 engine tests failed. The tag is now exported from `hooks/state.ts` and used by both sides, so they cannot disagree.
+
+Evidence: engine *a multi-path selection stored by the checkbox build is declined, not reinterpreted* — it serves a `dg-1` value holding two paths on the first read, then lets the engine answer, and asserts that no file is selected and that a later `Stage` takes only the path pressed.
+
 ### One capability traded, deliberately
 
 The previous build let you tick checkboxes on several rows and stage that exact set. **A drawn checkbox cannot be pressed**: `Svg` takes no press, presses go on an enclosing element, and no mod shipped with the host puts an `Svg` inside a `Button`. A checkbox that does not respond is worse than none, so per-row checkboxes are gone.
@@ -107,9 +115,9 @@ npm run check
 | Manifest + hooks as the engine reads them | `claude plugin validate .` (2.1.335) | **pass** |
 | Pure logic | `node --test "tests/unit/*.test.mjs"` | **pass — 59/59** |
 | Real repositories | `node --test "tests/integration/*.test.mjs"` | **pass — 58/58** |
-| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 32/32** |
+| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 33/33** |
 
-149 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
+150 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
 
 `claude plugin validate` reports two directory-profile findings that are not defects: `README_TRIVIAL` (written before the README was filled in) and `ICON_MISSING` (no icon shipped). It also emits TS5097 warnings from its own tsconfig about `allowImportingTsExtensions`; the project's own `tsc -p tsconfig.json` is clean.
 
@@ -127,7 +135,7 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 
 **Integration (58)** — real temporary repositories created per test and removed afterwards, driven through the same domain code the pane uses, under a harness that mirrors the host's process policy (including its hooks-off injection). Covers repository resolution, status, refs, worktrees, stash, history, conflicts, in-progress operations, and every write operation including its refusal paths.
 
-**Engine (32)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose. Five of them assert presentation rather than behaviour: the value each settings picker shows, which tab carries the selection surface, that a long path keeps both ends, and that no Box asks for a pixel height the host would count in character cells.
+**Engine (33)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose. Five of them assert presentation rather than behaviour: the value each settings picker shows, which tab carries the selection surface, that a long path keeps both ends, and that no Box asks for a pixel height the host would count in character cells.
 
 ## Acceptance matrix
 
@@ -319,7 +327,7 @@ Checked on the installed 0.2.0 folder, not on the working tree:
 - `claude plugin list` → version **0.2.0**, scope user, **enabled**.
 - `diff -r` against the repository → no differing file (only the repo's own `.claude/` and the host's `.in_use/` are extra; `types/` is generated per load).
 - `claude plugin validate <installed folder>` → **passed with warnings**.
-- `claude plugin test <installed folder>` → **32/32 pass**, so the artifact that ships is the one that was tested.
+- `claude plugin test <installed folder>` → **32/32 pass** at 0.2.0, so the artifact that ships is the one that was tested.
 
 The host reports `Restart to apply changes`; `/reload-plugins` reloads the mod in a running session.
 

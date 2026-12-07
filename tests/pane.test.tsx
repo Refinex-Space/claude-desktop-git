@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { Shaped } from 'claude-code'
 import type { ExecResult } from '../src/git/types.ts'
+import type { GitUiState } from '../types/index.js'
 
 /**
  * Engine tests: the real hooks module, the real Git parsers, against canned
@@ -329,6 +331,47 @@ test('a value an earlier version stored is declined', async ($, on) => {
   }))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'stale' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a multi-path selection stored by the checkbox build is declined, not reinterpreted', async ($, on) => {
+  const { calls } = engine(on)
+  const oldUi: GitUiState = {
+    tab: 'changes',
+    selection: {
+      paths: ['src/app.ts', 'notes.txt'],
+      diffSide: 'unstaged',
+      detailPath: null,
+      branchKey: null,
+      commitOid: null,
+      parentIndex: null,
+      stashOid: null,
+      worktreePath: null,
+    },
+    filters: { branches: '', log: '', author: '', changes: '' },
+    collapsed: [],
+    logScope: { kind: 'head' },
+    logLimit: 0,
+    showUntracked: true,
+    isDense: false,
+    dialog: null,
+  }
+  const stale: Shaped<GitUiState> = { shape: 'dg-1', value: oldUi }
+  let served = false
+  on('state.get', { plugin: 'desktop-git', key: 'ui' }, async (_$, e, next) => {
+    if (served) return next(e)
+    served = true
+    return { value: { value: stale, version: 1 } }
+  })
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect(await ui.find({ key: 'act-stage' })).toBeUndefined()
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  await ui.press({ key: 'act-stage' })
+  const add = calls.find(argv => argv.includes('add'))
+  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts'])
+  expect(add?.includes('notes.txt')).toBe(false)
   await ui.unmount()
 })
 

@@ -2,6 +2,7 @@ import { atom, read } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import {
+  SHAPE,
   defaultPrefs,
   emptyActivity,
   emptyDetail,
@@ -33,13 +34,15 @@ const COMMAND = 'git'
 const FILE_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash']
 
 // The drawing's own references. The engine reads a state source only where it
-// is written, so the pane declares the atoms it subscribes with here.
-const viewSnapshot = atom({ plugin: 'desktop-git', key: 'snapshot' } as const, emptySnapshot, { shape: 'dg-1' })
-const viewUi = atom({ plugin: 'desktop-git', key: 'ui' } as const, emptyUi, { shape: 'dg-1' })
-const viewDetail = atom({ plugin: 'desktop-git', key: 'detail' } as const, emptyDetail, { shape: 'dg-1' })
-const viewActivity = atom({ plugin: 'desktop-git', key: 'activity' } as const, emptyActivity, { shape: 'dg-1' })
-const viewPrefs = atom({ plugin: 'desktop-git', key: 'prefs' } as const, defaultPrefs, { shape: 'dg-1' })
-const viewDraft = atom({ plugin: 'desktop-git', key: 'draft' } as const, emptyDraft, { shape: 'dg-1' })
+// is written, so the pane declares the atoms it subscribes with here. The shape
+// tag comes from state.ts: one definition, so the reading and writing sides can
+// never disagree about which stored value they accept.
+const viewSnapshot = atom({ plugin: 'desktop-git', key: 'snapshot' } as const, emptySnapshot, { shape: SHAPE })
+const viewUi = atom({ plugin: 'desktop-git', key: 'ui' } as const, emptyUi, { shape: SHAPE })
+const viewDetail = atom({ plugin: 'desktop-git', key: 'detail' } as const, emptyDetail, { shape: SHAPE })
+const viewActivity = atom({ plugin: 'desktop-git', key: 'activity' } as const, emptyActivity, { shape: SHAPE })
+const viewPrefs = atom({ plugin: 'desktop-git', key: 'prefs' } as const, defaultPrefs, { shape: SHAPE })
+const viewDraft = atom({ plugin: 'desktop-git', key: 'draft' } as const, emptyDraft, { shape: SHAPE })
 
 function coercePrefs(stored: unknown, options: Record<string, unknown>): GitPrefs {
   const value = (stored ?? {}) as Partial<GitPrefs>

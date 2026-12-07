@@ -81,7 +81,7 @@ Set in the mod's settings, or in the pane's Settings dialog:
 
 ## Verification status
 
-Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (59 unit tests), and the mod's hooks and drawing under the **real engine** (32 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, and a commit with a real `pre-commit` hook.
+Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (59 unit tests), and the mod's hooks and drawing under the **real engine** (33 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, and a commit with a real `pre-commit` hook.
 
 ## Development
 

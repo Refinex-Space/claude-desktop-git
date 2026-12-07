@@ -30,7 +30,9 @@ Because the domain is plain TypeScript with no build step, Node 24's type stripp
 
 ## State
 
-Six atoms, all under the `desktop-git` plugin, all shaped `dg-1`:
+Six atoms, all under the `desktop-git` plugin, all carrying the same shape tag:
+
+Every atom's tag is exported from `hooks/state.ts` and used by both the writing atoms there and the pane's own view atoms in `register.tsx`. One definition matters: the tag is how new code declines a value an older build stored, and two copies of it let the reading and writing sides accept different things — which is exactly what happened when the tag was first bumped. It is bumped when the *meaning* of a value changes, not only its fields: `dg-2` marks the move from a set of ticked paths to one selected path. Settings survive a bump because `session.start` reads them from `$.store`.
 
 | Atom | Holds | Written by |
 |---|---|---|

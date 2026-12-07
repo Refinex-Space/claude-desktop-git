@@ -6,9 +6,14 @@ import type { GitActivity, GitDetail, GitDraft, GitPrefs, GitSnapshot, GitUiStat
  * Named state. Everything a drawing reads lives here, not in a module variable,
  * so a hot reload keeps the panel's place. Each atom carries a shape tag: a
  * value an earlier version stored under another tag reads as the initial.
+ *
+ * `dg-2`: the selection stopped being a set of ticked paths and became one
+ * path. A reload that kept a `dg-1` selection would let a write act on paths
+ * the new interface does not show, so the old value is declined rather than
+ * reinterpreted. Settings survive it: `session.start` reads them from `$.store`.
  */
 
-const SHAPE = 'dg-1'
+export const SHAPE = 'dg-2'
 
 export const emptySnapshot: GitSnapshot = {
   generation: 0,

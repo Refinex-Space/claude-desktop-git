@@ -47,6 +47,18 @@ const STATUS_DIRTY =
 const STATUS_CLEAN =
   ['# branch.oid 1111111111111111111111111111111111111111', '# branch.head main'].join(NUL) + NUL
 
+/** Enough entries that the path filter is drawn, for the scoped-bulk test. */
+const STATUS_MANY =
+  [
+    '# branch.oid 1111111111111111111111111111111111111111',
+    '# branch.head main',
+    '1 .M N... 100644 100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb src/app.ts',
+    '? notes.txt',
+    ...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(
+      letter => `1 .M N... 100644 100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb docs/${letter}.md`,
+    ),
+  ].join(NUL) + NUL
+
 const REFS =
   [
     'refs/heads/main',
@@ -218,7 +230,8 @@ test('pressing a tab switches the view', async ($, on) => {
   expect(await ui.find({ key: 'tag:v1' })).toBeDefined()
 
   await ui.press({ key: 'tab-worktrees' })
-  expect((await ui.find({ type: 'Text', text: /working tree/ }))?.text).toContain('working tree')
+  expect(await ui.find({ key: 'wt-new' })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /1 worktree/ }))?.text).toContain('1 worktree')
   await ui.unmount()
 })
 
@@ -329,13 +342,13 @@ test('the slash command opens the panel and reports where it went', async ($, on
 
 /* ----------------------------------------------------------- safety */
 
-test('staging takes exactly the ticked paths, never the whole tree', async ($, on) => {
+test('staging takes exactly the selected path, never the whole tree', async ($, on) => {
   const { calls } = engine(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  await ui.press({ key: 'pick:unstaged:src/app.ts' })
-  await ui.press({ key: 'sel-stage' })
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  await ui.press({ key: 'act-stage' })
   const add = calls.find(argv => argv.includes('add'))
   expect(add).toBeDefined()
   expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts'])
@@ -345,27 +358,42 @@ test('staging takes exactly the ticked paths, never the whole tree', async ($, o
   await ui.unmount()
 })
 
-test('the checkbox selects several paths and stages them together', async ($, on) => {
-  const { calls } = engine(on)
+test('the bulk action stages only the paths its own list shows', async ($, on) => {
+  const { calls } = engine(on, { status: STATUS_MANY })
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  await ui.press({ key: 'pick:unstaged:src/app.ts' })
-  await ui.press({ key: 'pick:unstaged:notes.txt' })
-  expect((await ui.find({ type: 'Text', text: /2 selected/ }))?.text).toContain('2 selected')
-  await ui.press({ key: 'sel-stage' })
+  await ui.input({ key: 'changes-filter', text: 'src', kind: 'change' })
+  const bulk = await ui.find({ key: 'bulk-unstaged-Changes' })
+  expect(bulk).toBeDefined()
+  expect(JSON.stringify(bulk)).toContain('Stage 1')
+  await ui.press({ key: 'bulk-unstaged-Changes' })
   const add = calls.find(argv => argv.includes('add'))
-  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts', 'notes.txt'])
+  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts'])
+  expect(add?.includes('notes.txt')).toBe(false)
+  expect(add?.some(arg => arg.startsWith('docs/'))).toBe(false)
   await ui.unmount()
 })
 
-test('unstaging restores only the ticked path from the index', async ($, on) => {
+test('a section bulk action never reaches into another section', async ($, on) => {
   const { calls } = engine(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  await ui.press({ key: 'pick:staged:README.md' })
-  await ui.press({ key: 'sel-unstage' })
+  await ui.press({ key: 'bulk-unstaged-Untracked' })
+  const add = calls.find(argv => argv.includes('add'))
+  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'notes.txt'])
+  expect(add?.includes('src/app.ts')).toBe(false)
+  await ui.unmount()
+})
+
+test('unstaging restores only the selected path from the index', async ($, on) => {
+  const { calls } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'staged:README.md' })
+  await ui.press({ key: 'act-unstage' })
   const restore = calls.find(argv => argv.includes('restore'))
   expect(restore?.slice(restore.indexOf('--staged'))).toEqual(['--staged', '--', 'README.md'])
   await ui.unmount()
@@ -376,9 +404,9 @@ test('a working tree that moved under the selection refuses the write', async ($
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  await ui.press({ key: 'pick:unstaged:src/app.ts' })
+  await ui.press({ key: 'unstaged:src/app.ts' })
   live.status = STATUS_CLEAN
-  await ui.press({ key: 'sel-stage' })
+  await ui.press({ key: 'act-stage' })
 
   expect(calls.some(argv => argv.includes('add'))).toBe(false)
   expect((await ui.find({ type: 'Text', text: /changed since/ }))?.text).toContain('changed since')
@@ -416,8 +444,8 @@ test('staging the index is allowed while Claude is working', async ($, on) => {
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  await ui.press({ key: 'pick:unstaged:src/app.ts' })
-  await ui.press({ key: 'sel-stage' })
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  await ui.press({ key: 'act-stage' })
   expect(calls.some(argv => argv.includes('add'))).toBe(true)
   await ui.unmount()
 })
@@ -483,8 +511,9 @@ test('a clean tree offers no commit and says so', async ($, on) => {
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Text', text: 'Working tree clean.' }))?.text).toBe('Working tree clean.')
-  expect(await ui.find({ key: 'sel-stage' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: 'Working tree clean' }))?.text).toBe('Working tree clean')
+  expect(await ui.find({ key: 'act-stage' })).toBeUndefined()
+  expect(await ui.find({ key: 'bulk-unstaged-Changes' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -499,4 +528,79 @@ test('autoFetch, when turned on, fetches without pruning or pushing', { options:
   expect(fetch?.includes('--prune')).toBe(false)
   expect(fetch?.includes('--tags')).toBe(false)
   expect(calls.some(argv => argv.includes('push'))).toBe(false)
+})
+
+/* ------------------------------------------------- presentation guarantees */
+
+test('every setting shows the value in force, including the idle fetch', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'tb-settings' })
+  for (const [key, value] of [
+    ['set-hooks', 'repo'],
+    ['set-refresh', 'turn'],
+    ['set-fetch', 'off'],
+    ['set-open', 'off'],
+    ['set-page', '120'],
+  ] as const) {
+    const picker = await ui.find({ key })
+    expect(picker?.type).toBe('Select')
+    expect(picker?.props.value).toBe(value)
+  }
+  await ui.unmount()
+})
+
+test('the tab in front is the only one carrying a selection surface', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const washOf = async (key: string) => (await ui.find({ key }))?.props.backgroundColor
+  expect(await washOf('tabslot-changes')).toBeDefined()
+  expect(await washOf('tabslot-branches')).toBeUndefined()
+
+  await ui.press({ key: 'tab-branches' })
+  expect(await washOf('tabslot-changes')).toBeUndefined()
+  expect(await washOf('tabslot-branches')).toBeDefined()
+  await ui.unmount()
+})
+
+test('a long path keeps both its ends instead of losing its directory', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const row = await ui.find({ key: 'unstaged:src/app.ts' })
+  const label = JSON.stringify(row)
+  expect(label).toContain('truncate-middle')
+  expect(label).toContain('src/app.ts')
+  await ui.unmount()
+})
+
+test('no row asks for a height in pixels the host counts in cells', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  for (const tab of ['tab-changes', 'tab-branches', 'tab-log', 'tab-stash', 'tab-worktrees']) {
+    await ui.press({ key: tab })
+    const tree = await ui.drawn()
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk)
+      if (node === null || typeof node !== 'object') return
+      const entry = node as { type?: string; props?: Record<string, unknown>; children?: unknown }
+      if (entry.type === 'Box' && entry.props) {
+        for (const prop of ['height', 'minHeight'] as const) {
+          const value = entry.props[prop]
+          if (typeof value === 'number') expect(value).toBeLessThan(4)
+          if (typeof value === 'string') expect(value.endsWith('%')).toBe(true)
+        }
+      }
+      walk(entry.children)
+    }
+    walk(tree)
+  }
+  await ui.unmount()
 })

@@ -44,28 +44,6 @@ export function relativeTime(seconds: number, now: number): string {
   return `${Math.floor(months / 12)}y ago`
 }
 
-export function statusLetter(ctx: Ctx, code: string | undefined): string {
-  void ctx
-  switch (code) {
-    case 'A':
-      return 'A'
-    case 'M':
-      return 'M'
-    case 'D':
-      return 'D'
-    case 'R':
-      return 'R'
-    case 'C':
-      return 'C'
-    case 'T':
-      return 'T'
-    case undefined:
-      return ' '
-    default:
-      return code
-  }
-}
-
 export function statusColor(code: string | undefined): string {
   switch (code) {
     case 'A':

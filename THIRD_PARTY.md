@@ -19,8 +19,8 @@ Research checkout location used during development: `../.claude-desktop-git-refe
 - Repository: https://github.com/data-goblin/claude-code-filetree
 - Revision read: `ed9ef590ccbeda26515eafa2309ab036dc971a7b`
 - Licence: MIT — Copyright (c) 2026 Kurt Buhler
-- What was taken: the discipline of gating on the render surface, of keeping platform-specific process handling in one place, and of running one test body across several surfaces.
-- What was not taken: the file tree itself. Claude Desktop already has Files, and rebuilding a generic explorer is explicitly out of scope.
+- What was taken: the discipline of gating on the render surface, of keeping platform-specific process handling in one place, and of running one test body across several surfaces. From the interface pass, three more techniques, all visible in its `hooks/` folder: **a hairline drawn as a 1 px `Svg` far wider than the pane inside an `overflow="hidden"` Box** (`columns.tsx`, `lineSvg`), since a `Box` height counts in character cells and cannot ask for one pixel; **translucent-neutral washes and explicitly-inked mid-tone icons** so one colour value serves the light and the dark theme, an `Svg` being unable to read theme tokens; and **row height driven by the icon's pixel height** rather than by a number on the Box.
+- What was not taken: the file tree itself, its palette values, its icon paths, or any source file. Claude Desktop already has Files, and rebuilding a generic explorer is explicitly out of scope.
 
 ### anthropics/claude-code-playground
 

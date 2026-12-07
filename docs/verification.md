@@ -43,7 +43,43 @@ git status --porcelain=v2 --untracked-files=all | awk '{print substr($0,1,1)}' |
 
 → `2 1` and `44 ?`, 46 records, branch `main`. **Exact match** with what the panel drew. The two `Input` elements are the path filter (46 entries > 8) and the commit message box, as the Changes view specifies.
 
-**What this does not cover.** `Svg: 0` and `Code: 0` are expected and are the point: the pane opened on Changes with no file selected, so **the graph and the diff renderer were not exercised in Desktop**. No button was pressed. Branches, Log, Stash and Worktrees were never drawn on the real host; the widget placement was never used; nothing was committed. Those stay B.
+**What this does not cover.** `Svg: 0` and `Code: 0` are expected and are the point: the pane opened on Changes with no file selected, so **the graph and the diff renderer were not exercised in Desktop**. No button was pressed. Branches, History, Stash and Worktrees were never drawn on the real host; the widget placement was never used; nothing was committed. Those stay B.
+
+**Which build this was.** The observation above is of the build committed as `33c73df`. The interface was reworked afterwards (see [Interface](#interface)); that rework has **not** been seen in Desktop, so every visual claim about it is B until someone looks at the pane.
+
+## Interface
+
+The pane's design source is **the host's own element table and theme tokens** — there is no separate design system in this repository, and a mod that introduced its own visual language would stop looking native. Three rules follow from the API rather than from taste:
+
+- **Spacing uses the host's step scale** (`xs`…`xl`), never raw numbers: a number is a character cell on every surface, while a step name takes each surface's own scale.
+- **`Box` sizes count in character cells; `Svg` sizes count in CSS pixels.** A row's height comes from its content, and a hairline is drawn as a 1 px `Svg` inside an `overflow="hidden"` Box, not asked for as a Box height.
+- **Washes are translucent neutrals** (`#80808014`, `#8080802E`) and icon inks are mid-tones, so one value serves the light and the dark theme. `Svg` cannot read theme tokens, and `$.theme` only sets them.
+
+### What was wrong, and what stands behind each fix
+
+The table below is against the build observed in Desktop (`33c73df`), **except the two rows marked "introduced here"**: those are defects this rework itself created and the engine tests caught before delivery. The shipped pane never had them — it asked for no Box height at all. They are kept on the record because they are the two easiest ways to break a Mod pane, and are now pinned by a test.
+
+| | Finding | Fix | Evidence |
+|---|---|---|---|
+| P0 | The settings dialog offered `plain` + `variant` Buttons. `plain` strips the chrome, so **no option showed as selected** — the dialog could not tell you what was in force. `autoFetch` was missing from it entirely. | Every setting is a `Select` with its current value; `autoFetch` is there | engine: *every setting shows the value in force, including the idle fetch* |
+| P0 · introduced here | The first draft of the kit drew rules as `Box height="1px"` and the tab underline as `height="2px"`. The engine **refuses** both — "must be a number or a percentage" — and skips the whole `ui.render` tree, so the pane drew nothing. | Rules and the underline are `Svg` hairlines in a clipping Box | engine: the pane mounts on every tab; *no row asks for a height in pixels the host counts in cells* |
+| P0 · introduced here | The same draft put `minHeight={24}` on rows. Box height counts in **character cells**, so each row asked for 24 lines. | Rows size from content plus `paddingY="xs"` | same test |
+| P1 | The tab strip had the same `plain` + `variant` defect: nothing marked the tab in front. | Active tab: wash, accent icon, semibold label, 2 px accent underline | engine: *the tab in front is the only one carrying a selection surface* |
+| P1 | Two Commit buttons — the message field's own submit label and the button beside it. | One `Commit n` button; the field submits to it | `hooks/ui/changes.tsx` `commitBox` |
+| P1 | Paths were cut from the left, so `claude-desktop-git-prompt.md` drew as `…-desktop-git-prompt.md` and lost its directory. | `wrap="truncate-middle"` keeps both ends | engine: *a long path keeps both its ends instead of losing its directory* |
+| P1 | Every gap was `gap={1}`: one flat rhythm from the pane header to a file row. | Header, group, row and inset each take their own step | `hooks/ui/kit.tsx` |
+| P2 | State was typed, not drawn: `▸`, `☑`, `☐`, `⌑`. No icon system, and the header's Refresh / Settings / Fetch / Pull / Push were bare text. | 24 icons on a 16×16 grid at 1.6 stroke, plus a drawn checkbox and hairline; header actions carry an icon beside their label | `hooks/ui/icons.ts`, `Action` in `hooks/ui/kit.tsx` |
+| P2 | Teaching paragraphs under Stash and Worktrees; `1 working tree(s)`; "No tags." shown when a search simply matched nothing. | Prose removed, counts pluralised, empty and no-match worded apart | `hooks/ui/misc.tsx`, `hooks/ui/branches.tsx` |
+| P2 | Ordinary cards carried accent-coloured borders, so everything looked equally urgent. | Insets are washes; colour is reserved for Git's own meanings | `hooks/ui/kit.tsx` `Panel` |
+| P3 | Clipped placeholders, two stacked search fields in History, and both `Close` and `Cancel` in one dialog. | Full-width fields with icons, one footer button per dialog | `hooks/ui/log.tsx`, `hooks/ui/dialogs.tsx` |
+
+### One capability traded, deliberately
+
+The previous build let you tick checkboxes on several rows and stage that exact set. **A drawn checkbox cannot be pressed**: `Svg` takes no press, presses go on an enclosing element, and no mod shipped with the host puts an `Svg` inside a `Button`. A checkbox that does not respond is worse than none, so per-row checkboxes are gone.
+
+What replaces it: pressing a row selects that path and draws its diff, with Stage / Unstage / Discard beside its name; each list heading carries one bulk action over **the paths that list currently shows**, with the count in its label, so `Stage 12` stages those 12 and nothing else. Narrowing the filter narrows the bulk action with it.
+
+The cost, stated plainly: an arbitrary set spanning two sections (say one staged file and one untracked file) now takes two presses instead of one. Nothing about the safety envelope changed — both models bind the write to what was on screen and re-read Git before running.
 
 ## Environment
 
@@ -71,9 +107,9 @@ npm run check
 | Manifest + hooks as the engine reads them | `claude plugin validate .` (2.1.335) | **pass** |
 | Pure logic | `node --test "tests/unit/*.test.mjs"` | **pass — 59/59** |
 | Real repositories | `node --test "tests/integration/*.test.mjs"` | **pass — 58/58** |
-| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 27/27** |
+| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 32/32** |
 
-144 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
+149 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
 
 `claude plugin validate` reports two directory-profile findings that are not defects: `README_TRIVIAL` (written before the README was filled in) and `ICON_MISSING` (no icon shipped). It also emits TS5097 warnings from its own tsconfig about `allowImportingTsExtensions`; the project's own `tsc -p tsconfig.json` is clean.
 
@@ -91,7 +127,7 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 
 **Integration (58)** — real temporary repositories created per test and removed afterwards, driven through the same domain code the pane uses, under a harness that mirrors the host's process policy (including its hooks-off injection). Covers repository resolution, status, refs, worktrees, stash, history, conflicts, in-progress operations, and every write operation including its refusal paths.
 
-**Engine (27)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose.
+**Engine (32)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose. Five of them assert presentation rather than behaviour: the value each settings picker shows, which tab carries the selection surface, that a long path keeps both ends, and that no Box asks for a pixel height the host would count in character cells.
 
 ## Acceptance matrix
 
@@ -117,7 +153,7 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 | Spaces, Unicode, quotes in paths | B | integration: *untracked files with spaces and unicode survive the NUL protocol*; unit: *a path with spaces, unicode and a quote survives -z intact* |
 | Diff rendered by the host's code element | B | engine: *selecting a file draws its diff with the host code element* |
 | Untracked file shown as an addition | B | `loadFileDiff` synthesises the patch from the file text (portable, no `/dev/null`) |
-| Stage / unstage exactly the ticked paths | B | engine: *staging takes exactly the ticked paths, never the whole tree*, *the checkbox selects several paths…*, *unstaging restores only the ticked path* |
+| Stage / unstage exactly the selected paths | B | engine: *staging takes exactly the selected path, never the whole tree*, *the bulk action stages only the paths its own list shows*, *a section bulk action never reaches into another section*, *unstaging restores only the selected path* |
 | Unstage on an unborn branch | B | integration: *unstaging works on an unborn branch* |
 | Hunk-level staging | **D** | No per-line selection or range primitive in the desktop element table; `Code` renders, it does not edit |
 | Multi-select by modifier-click | **C** | `UiPressArgument` has no modifier state → explicit `☐`/`☑` per row plus a selection bar |
@@ -129,7 +165,7 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 | Message kept when a commit fails | B | engine: *a failing commit keeps the message and shows Git's own words* |
 | Commit refuses a changed index | B | integration: *a commit refuses when the index holds something else* |
 | Amend is explicit | B | `amend` opens a confirmation dialog; `commitStaged($, true)` only from there |
-| No `add -A`, no auto-push | B | engine: *staging takes exactly the ticked paths…* asserts `-A` and `.` absent; *nothing fetches on its own…* |
+| No `add -A`, no auto-push | B | engine: *staging takes exactly the selected path…* asserts `-A` and `.` absent; *nothing fetches on its own…* |
 | Discard asks first, restores from the index | B | integration: *discarding unstaged work restores from the index, not from HEAD*, *discard refuses an untracked path*; engine: *a destructive action opens a confirmation instead of running* |
 
 ### Branches, tags, remotes
@@ -263,12 +299,13 @@ The development symlink under the session's dev-mods folder was removed afterwar
 Item 1 is done (see [Observed in Desktop](#observed-in-desktop)). The rest needs a person at the pane, because it means pressing buttons and judging what the screen looks like:
 
 1. ~~The pane appears beside the chat with the repository name, branch and change counts.~~ **Observed.**
-2. **Changes**: tick two paths → Stage → they move to Staged; the diff renders with the host's diff colours; a file modified on both sides shows the Staged/Unstaged toggle. *(The Desktop render drew no `Code` element — no file was selected.)*
+2. **Changes**: press a path → Stage beside its name → it moves to Staged; press a list heading’s `Stage n` → exactly those n move; the diff renders with the host's diff colours; a file modified on both sides shows the Staged/Unstaged toggle. *(The Desktop render drew no `Code` element — no file was selected.)*
 3. **Commit** with a real `pre-commit` hook installed: the hook runs (this is the one safety claim currently proven only against a mirrored host). Make the hook fail: the commit does not happen, the message stays, Git's own words show.
-4. **Log**: lanes line up with the rows; a merge shows two lanes; Load more keeps the graph continuous across the page boundary; select a merge and switch parent. *(The Desktop render drew no `Svg` — the Log tab was never opened.)*
+4. **History**: lanes line up with the rows; a merge shows two lanes; Load more keeps the graph continuous across the page boundary; select a merge and switch parent. *(The Desktop render drew no `Svg` — the Log tab was never opened.)*
 5. **Branches / Stash / Worktrees** render and their actions work.
 6. Resize the pane narrow and wide; switch the app between light and dark; minimise to the widget and reopen; close and reopen the pane.
 7. `/git` typed at the prompt, and `/git` on a terminal session showing the short notice.
+8. **The reworked interface** ([Interface](#interface)), none of which has been seen on the real host: the tab strip's active marker and underline; row hover and selection washes in both themes; the icon set at its drawn size beside caption text; the hairlines; the Settings dialog's pickers showing the value in force; a dialog's warning block and its drawn checkboxes.
 
 ### 2. Windows
 

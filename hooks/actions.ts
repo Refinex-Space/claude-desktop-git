@@ -85,6 +85,9 @@ export async function openDialog($: EngineInterface, dialog: GitDialog): Promise
       fields.remoteBranch = dialog.remoteBranch
       flags.setUpstream = dialog.setUpstream
       break
+    case 'pushTag':
+      fields.remote = (await getSnapshot($)).refs?.remoteConfigs[0]?.name ?? 'origin'
+      break
     case 'pull':
       fields.strategy = 'ff-only'
       break
@@ -171,34 +174,20 @@ async function showSelection($: EngineInterface): Promise<void> {
   await openDiff($, source)
 }
 
-export async function selectPath($: EngineInterface, path: string, side: 'staged' | 'unstaged', isMulti: boolean): Promise<void> {
+/**
+ * Select one path, or clear it when the same row is pressed again.
+ *
+ * The Mod UI's press argument carries no modifier keys and an `Svg` takes no
+ * press, so there is no per-row checkbox: a row is the unit of selection, and a
+ * list's bulk action covers the paths that list shows.
+ */
+export async function selectPath($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
   await patchUi($, value => {
     const already = value.selection.paths.includes(path)
-    const paths = isMulti
-      ? already
-        ? value.selection.paths.filter(item => item !== path)
-        : [...value.selection.paths, path]
-      : already && value.selection.paths.length === 1
-        ? []
-        : [path]
+    const paths = already && value.selection.paths.length === 1 ? [] : [path]
     return { ...value, selection: { ...value.selection, paths, diffSide: side, detailPath: null } }
   })
   await showSelection($)
-}
-
-/**
- * Add or remove one path from the selection.
- *
- * The Mod UI's press argument carries no modifier keys, so multi-select is an
- * explicit checkbox per row rather than shift-click.
- */
-export async function togglePath($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
-  await selectPath($, path, side, true)
-}
-
-export async function clearSelection($: EngineInterface): Promise<void> {
-  await patchUi($, value => ({ ...value, selection: { ...value.selection, paths: [], detailPath: null } }))
-  await patchDetail($, value => ({ ...value, diff: null, stage: null, stageText: null }))
 }
 
 export async function openDiff($: EngineInterface, source: DiffSource): Promise<void> {
@@ -256,18 +245,19 @@ export async function unstageSelected($: EngineInterface): Promise<void> {
   })
 }
 
-export async function stageAll($: EngineInterface, side: 'staged' | 'unstaged'): Promise<void> {
+export async function stageAll($: EngineInterface, side: 'staged' | 'unstaged', only?: readonly string[]): Promise<void> {
   const current = await getSnapshot($)
   const entries =
     side === 'unstaged'
       ? (current.status?.entries ?? []).filter(entry => entry.unstaged !== undefined || entry.isUntracked)
       : (current.status?.entries ?? []).filter(entry => entry.staged !== undefined)
-  if (entries.length === 0) return
-  const label = side === 'unstaged' ? `Stage all ${entries.length} change(s)` : `Unstage all ${entries.length} path(s)`
+  const scoped = only === undefined ? entries : entries.filter(entry => only.includes(entry.path))
+  if (scoped.length === 0) return
+  const label = side === 'unstaged' ? `Stage ${scoped.length} path(s)` : `Unstage ${scoped.length} path(s)`
   await runOperation($, label, async () => {
     const context = await writeContext($)
-    const guard = pathGuard(current, entries)
-    const paths = entries.map(entry => entry.path)
+    const guard = pathGuard(current, scoped)
+    const paths = scoped.map(entry => entry.path)
     return side === 'unstaged' ? ops.stagePaths(context, guard, paths) : ops.unstagePaths(context, guard, paths)
   })
 }

@@ -1,45 +1,105 @@
 import type { EngineInterface } from 'claude-code'
 import type { Ctx, El } from './ctx.ts'
 import { isWide, relativeTime, shortOid } from './ctx.ts'
+import { Empty, Figure, Icon, Panel, RowSurface, Section } from './kit.tsx'
+import { INK } from './icons.ts'
 import { changeLogScope, checkoutDetached, copyText, moreLog, openDialog, selectCommit, selectCommitParent, selectDetailPath, setFilter } from '../actions.ts'
 import { drawGraph, graphAlt, graphRowSvg, layoutGraph } from '../../src/graph/lanes.ts'
 import type { CommitInfo } from '../../src/git/types.ts'
 
 const MAX_RENDER_ROWS = 400
 
+/** A ref marker as a chip, so a branch, a remote and a tag are told apart at a glance. */
 function refChips(ctx: Ctx, oid: string): El[] {
   const refs = ctx.snapshot.log?.refsByOid[oid] ?? []
   if (refs.length === 0) return []
-  const { Text } = ctx.el
+  const { Box, Text } = ctx.el
+  const toneOf = (kind: string) => (kind === 'head' ? INK.accent : kind === 'local' ? INK.added : kind === 'remote' ? INK.renamed : INK.changed)
   return [
-    ...refs.slice(0, 4).map(ref => (
-        <Text
-          color={ref.kind === 'head' ? 'claude' : ref.kind === 'local' ? 'success' : ref.kind === 'remote' ? 'ide' : 'remember'}
-          size="caption"
-          weight={ref.kind === 'head' ? 'semibold' : undefined}
-        >
-          {' '}{ref.kind === 'tag' ? `⌑${ref.name}` : ref.name}
-        </Text>
+    ...refs.slice(0, 3).map((ref, index) => (
+      <Box key={`chip-${index}`} paddingX="xs" backgroundColor={INK.field} flexShrink={0}>
+        <Text color={toneOf(ref.kind)} size="caption" weight={ref.kind === 'head' ? 'semibold' : 'regular'}>{ref.name}</Text>
+      </Box>
     )),
-    ...(refs.length > 4 ? [<Text dimColor size="caption"> +{refs.length - 4}</Text>] : []),
+    ...(refs.length > 3 ? [<Text key="chip-more" color="subtle" size="caption">+{refs.length - 3}</Text>] : []),
   ]
 }
 
+/**
+ * One commit. The graph slice sets the row's height — `Box` measures in
+ * character cells, an `Svg` in pixels — so the lanes and the text stay on one
+ * line at any width, with no height asked for twice.
+ */
 function commitRow(ctx: Ctx, $: EngineInterface, commit: CommitInfo, svg: { source: string; width: number; height: number }, alt: string): El {
   const { Box, Button, Text, Svg } = ctx.el
   const selected = ctx.ui.selection.commitOid === commit.oid
-  const textRoom = Math.max(20, ctx.columns - svg.width / 8 - 22)
+  const wide = ctx.columns >= 78
   return (
-    <Box flexDirection="row" alignItems="center" key={commit.oid} columnGap={1}>
+    <Box
+      key={commit.oid}
+      flexDirection="row"
+      alignItems="center"
+      columnGap="xs"
+      paddingX="xs"
+      backgroundColor={selected ? INK.selected : undefined}
+      hover={{ backgroundColor: selected ? INK.selected : INK.hover }}
+    >
       <Svg source={svg.source} alt={alt} width={svg.width} height={svg.height} />
+      <Text color="subtle" mono size="caption">{shortOid(commit.oid)}</Text>
       <Button key={`c-${commit.oid}`} plain onPress={() => selectCommit($, commit.oid)}>
-        <Text color={selected ? 'claude' : 'subtle'} mono size="caption">{shortOid(commit.oid)} </Text>
-        <Text color={selected ? 'claude' : undefined} weight={selected ? 'medium' : undefined} wrap="truncate-end">
-          {commit.subject.slice(0, textRoom)}
-        </Text>
-        {refChips(ctx, commit.oid)}
-        {ctx.columns >= 78 && <Text dimColor size="caption"> {commit.authorName} · {relativeTime(commit.authorTime, Date.now())}</Text>}
+        <Text size="caption" color={selected ? 'text' : undefined} weight={selected ? 'medium' : 'regular'} wrap="truncate-end">{commit.subject}</Text>
       </Button>
+      <Box flexDirection="row" columnGap="xs" alignItems="center" flexShrink={0}>{refChips(ctx, commit.oid)}</Box>
+      <Box flexGrow={1} />
+      {wide && <Text color="subtle" size="caption" wrap="truncate-end">{commit.authorName}</Text>}
+      {wide && <Text color="subtle" size="caption">{relativeTime(commit.authorTime, Date.now())}</Text>}
+    </Box>
+  )
+}
+
+/** A two-choice scope switch with a visible active state. */
+function scopeSwitch(ctx: Ctx, $: EngineInterface, kind: string): El {
+  const { Box, Text, Button } = ctx.el
+  const choice = (key: 'head' | 'all', label: string) => {
+    const active = kind === key
+    return (
+      <Box
+        key={`scope-${key}`}
+        paddingX="sm"
+        paddingY="xs"
+        alignItems="center"
+        justifyContent="center"
+        backgroundColor={active ? INK.selected : undefined}
+        hover={{ backgroundColor: active ? INK.selected : INK.hover }}
+      >
+        <Button key={key === 'head' ? 'log-head' : 'log-all'} plain onPress={() => changeLogScope($, key)}>
+          <Text size="caption" color={active ? 'text' : 'subtle'} weight={active ? 'semibold' : 'regular'}>{label}</Text>
+        </Button>
+      </Box>
+    )
+  }
+  return (
+    <Box flexDirection="row" backgroundColor={INK.field} flexShrink={0}>
+      {choice('head', 'Current branch')}
+      {choice('all', 'All refs')}
+    </Box>
+  )
+}
+
+function searchField(ctx: Ctx, $: EngineInterface, key: 'log' | 'author', placeholder: string): El {
+  const { Box, Input } = ctx.el
+  return (
+    <Box flexDirection="row" alignItems="center" columnGap="xs" flexGrow={1}>
+      {Icon(ctx.el, key === 'log' ? 'search' : 'user', INK.muted, 13)}
+      <Box flexGrow={1}>
+        <Input
+          key={key === 'log' ? 'log-search' : 'log-author'}
+          value={key === 'log' ? ctx.ui.filters.log : ctx.ui.filters.author}
+          placeholder={placeholder}
+          onInput={value => void setFilter($, key, value)}
+          onSubmit={value => void setFilter($, key, value)}
+        />
+      </Box>
     </Box>
   )
 }
@@ -49,78 +109,104 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
   if (oid === null) return null
   const { Box, Text, Button, Code } = ctx.el
   const detail = ctx.detail
-  if (detail.isLoading && detail.commit === null) return <Text dimColor size="caption">Loading commit…</Text>
+  if (detail.isLoading && detail.commit === null) return <Figure el={ctx.el} key="cd-load" icon="refresh" text="loading commit" />
   if (detail.error !== null) return <Text color="error" size="caption" wrap="wrap">{detail.error}</Text>
   const commit = detail.commit
   if (commit === null) return null
 
   const isMerge = commit.parents.length > 1
+  const parentIndex = ctx.ui.selection.parentIndex ?? 0
   return (
-    <Box flexDirection="column" gap={1} borderStyle="round" borderColor="subtle" paddingX={1}>
-      <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
-        <Text mono weight="semibold">{shortOid(commit.oid)}</Text>
-        <Button key="cd-copy" plain label="Copy hash" onPress={() => copyText($, commit.oid, 'desktop')} />
-        <Button key="cd-branch" label="New branch here…" onPress={() => openDialog($, { kind: 'newBranch', startPoint: commit.oid, switchTo: true })} />
-        <Button key="cd-tag" label="Tag here…" onPress={() => openDialog($, { kind: 'newTag', target: commit.oid })} />
+    <Panel el={ctx.el} key="commit-detail">
+      <Box flexDirection="row" alignItems="center" columnGap="sm" flexWrap="wrap">
+        {Icon(ctx.el, isMerge ? 'merge' : 'commit', INK.accent, 14)}
+        <Text mono weight="semibold" size="caption">{shortOid(commit.oid)}</Text>
+        <Button key="cd-copy" plain onPress={() => copyText($, commit.oid, 'desktop')}>
+          <Text color="subtle" size="caption">Copy hash</Text>
+        </Button>
+        <Box flexGrow={1} />
+        <Text color="subtle" size="caption">{new Date(commit.authorTime * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC</Text>
+      </Box>
+
+      <Text size="caption" wrap="wrap" weight="medium">{commit.message.split('\n')[0]}</Text>
+      {commit.message.includes('\n') && (
+        <Text color="subtle" size="caption" mono wrap="wrap">{commit.message.split('\n').slice(1).join('\n').trim().slice(0, 3000)}</Text>
+      )}
+      <Text color="subtle" size="caption">{commit.authorName} &lt;{commit.authorEmail}&gt;</Text>
+
+      <Box flexDirection="row" columnGap="sm" flexWrap="wrap">
+        <Button key="cd-branch" label="New branch…" variant="primary" onPress={() => openDialog($, { kind: 'newBranch', startPoint: commit.oid, switchTo: true })} />
+        <Button key="cd-tag" label="Tag…" onPress={() => openDialog($, { kind: 'newTag', target: commit.oid })} />
         <Button key="cd-pick" label="Cherry-pick…" onPress={() => openDialog($, { kind: 'cherryPick', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
         <Button key="cd-revert" label="Revert…" onPress={() => openDialog($, { kind: 'revert', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
-        <Button key="cd-detach" label="Checkout (detached)" onPress={() => checkoutDetached($, commit.oid)} />
+        <Button key="cd-detach" label="Checkout detached" onPress={() => checkoutDetached($, commit.oid)} />
       </Box>
-      <Text size="caption" dimColor>
-        {commit.authorName} &lt;{commit.authorEmail}&gt; · {new Date(commit.authorTime * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC
-      </Text>
-      <Text mono size="caption" wrap="wrap">{commit.message.slice(0, 4000)}</Text>
-      <Box flexDirection="row" columnGap={1} flexWrap="wrap" alignItems="center">
-        <Text size="caption" dimColor>parents:</Text>
-        {commit.parents.length === 0 && <Text size="caption" dimColor>none (root commit)</Text>}
-        {commit.parents.map((parent, index) => (
-          <Button
-            key={`cd-parent-${index}`}
-            plain
-            label={`${index + 1}: ${shortOid(parent)}`}
-            variant={isMerge && (ctx.ui.selection.parentIndex ?? 0) === index ? 'primary' : 'secondary'}
-            onPress={() => (isMerge ? selectCommitParent($, index) : selectCommit($, parent))}
-          />
-        ))}
-      </Box>
-      <Text size="caption" weight="semibold" color="subtle">Files {commit.files.length}{commit.isTruncated ? ' (list truncated)' : ''}</Text>
-      <Box flexDirection="column">
-        {commit.files.slice(0, 120).map(file => (
-          <Button key={`cd-file-${file.path}`} plain onPress={() => selectDetailPath($, file.path)}>
-            <Text color={ctx.ui.selection.detailPath === file.path ? 'claude' : 'subtle'}>
-              {ctx.ui.selection.detailPath === file.path ? '▸ ' : '  '}
-            </Text>
-            <Text wrap="truncate-end">{file.path}</Text>
-            <Text dimColor size="caption"> {file.isBinary ? 'binary' : `+${file.additions} −${file.deletions}`}</Text>
-          </Button>
-        ))}
-        {commit.files.length > 120 && <Text dimColor size="caption">+{commit.files.length - 120} more file(s)</Text>}
-      </Box>
-      {detail.diff && (
-        <Box flexDirection="column" gap={1}>
-          <Text mono size="caption" weight="medium" wrap="truncate-middle">{detail.diff.path}</Text>
-          {detail.diff.isBinary ? (
-            <Text color="warning" size="caption">Binary file — no text diff.</Text>
-          ) : detail.diff.patch.length === 0 ? (
-            <Text dimColor size="caption">No textual change.</Text>
-          ) : (
-            <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="truncate-end" />
-          )}
+
+      {commit.parents.length > 0 && (
+        <Box flexDirection="row" columnGap="xs" alignItems="center" flexWrap="wrap">
+          <Text color="subtle" size="caption">{isMerge ? 'Diff against parent' : 'Parent'}</Text>
+          {commit.parents.map((parent, index) => {
+            const active = isMerge && parentIndex === index
+            return (
+              <Box key={`pw-${index}`} paddingX="xs" backgroundColor={active ? INK.selected : undefined} hover={{ backgroundColor: active ? INK.selected : INK.hover }}>
+                <Button
+                  key={`cd-parent-${index}`}
+                  plain
+                  onPress={() => (isMerge ? selectCommitParent($, index) : selectCommit($, parent))}
+                >
+                  <Text size="caption" mono color={active ? 'text' : 'subtle'} weight={active ? 'semibold' : 'regular'}>{index + 1}: {shortOid(parent)}</Text>
+                </Button>
+              </Box>
+            )
+          })}
         </Box>
       )}
-    </Box>
+      {commit.parents.length === 0 && <Text color="subtle" size="caption">Root commit</Text>}
+
+      <Section el={ctx.el} key="cd-files-h" title="Files" icon="file" count={commit.files.length} />
+      <Box flexDirection="column">
+        {commit.files.slice(0, 120).map(file => {
+          const active = ctx.ui.selection.detailPath === file.path
+          return (
+            <RowSurface el={ctx.el} key={`cdf-${file.path}`} isSelected={active}>
+              <Button key={`cd-file-${file.path}`} plain onPress={() => selectDetailPath($, file.path)}>
+                <Text size="caption" color={active ? 'text' : undefined} wrap="truncate-middle">{file.path}</Text>
+              </Button>
+              <Box flexGrow={1} />
+              <Text color="subtle" size="caption" tabular>{file.isBinary ? 'binary' : `+${file.additions} −${file.deletions}`}</Text>
+            </RowSurface>
+          )
+        })}
+        {commit.files.length > 120 && <Text color="subtle" size="caption">+{commit.files.length - 120} more</Text>}
+        {commit.isTruncated && <Text color="warning" size="caption">file list truncated</Text>}
+      </Box>
+
+      {detail.diff && (
+        <Box flexDirection="column" rowGap="xs">
+          <Text mono size="caption" weight="medium" wrap="truncate-middle">{detail.diff.path}</Text>
+          {detail.diff.isBinary
+            ? <Figure el={ctx.el} key="cd-bin" icon="file" text="Binary file — no text diff" tone={INK.changed} />
+            : detail.diff.patch.length === 0
+              ? <Text color="subtle" size="caption">No textual change.</Text>
+              : <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="truncate-end" />}
+        </Box>
+      )}
+    </Panel>
   )
 }
 
 export function logView(ctx: Ctx, $: EngineInterface): El {
-  const { Box, Text, Button, Input } = ctx.el
+  const { Box, Text, Button } = ctx.el
   const page = ctx.snapshot.log
   if (page === null) {
     return (
-      <Box flexDirection="column" gap={1}>
-        <Text dimColor size="caption">Loading history…</Text>
-        <Button key="log-load" label="Load history" onPress={() => moreLog($)} />
-      </Box>
+      <Empty
+        el={ctx.el}
+        key="log-empty"
+        icon="commit"
+        title="History not loaded yet."
+        action={<Button key="log-load" label="Load history" variant="primary" onPress={() => moreLog($)} />}
+      />
     )
   }
 
@@ -132,46 +218,34 @@ export function logView(ctx: Ctx, $: EngineInterface): El {
   const layout = layoutGraph(shown)
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
-        <Button key="log-head" plain label="Current branch" variant={page.scope.kind === 'head' ? 'primary' : 'secondary'} onPress={() => changeLogScope($, 'head')} />
-        <Button key="log-all" plain label="All refs" variant={page.scope.kind === 'all' ? 'primary' : 'secondary'} onPress={() => changeLogScope($, 'all')} />
-        {page.isShallow && <Text color="warning" size="caption">shallow clone — history is cut</Text>}
+    <Box flexDirection="column" rowGap="sm">
+      <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
+        {scopeSwitch(ctx, $, page.scope.kind)}
+        {page.isShallow && <Figure el={ctx.el} key="lg-shallow" icon="alert" text="shallow — history is cut" tone={INK.changed} />}
       </Box>
-      <Input
-        key="log-search"
-        value={ctx.ui.filters.log}
-        placeholder="Search message or paste a hash"
-        onInput={value => void setFilter($, 'log', value)}
-        onSubmit={value => void setFilter($, 'log', value)}
-      />
-      {isWide(ctx) ? (
-        <Input
-          key="log-author"
-          value={ctx.ui.filters.author}
-          placeholder="Filter by author"
-          onInput={value => void setFilter($, 'author', value)}
-          onSubmit={value => void setFilter($, 'author', value)}
-        />
-      ) : null}
-      {commits.length === 0 ? (
-        <Text dimColor size="caption">No commit matches this range.</Text>
-      ) : (
-        <Box flexDirection="column">
-          {shown.map((commit, index) =>
-            commitRow(ctx, $, commit, graphRowSvg(drawing, index), graphAlt(layout, index, commit.subject)),
+
+      <Box flexDirection={isWide(ctx) ? 'row' : 'column'} columnGap="sm" rowGap="xs">
+        {searchField(ctx, $, 'log', 'Search message or hash')}
+        {isWide(ctx) ? searchField(ctx, $, 'author', 'Author') : null}
+      </Box>
+
+      {commits.length === 0
+        ? <Empty el={ctx.el} key="lg-none" icon="search" title="No commit matches this range." />
+        : (
+            <Box flexDirection="column">
+              {shown.map((commit, index) => commitRow(ctx, $, commit, graphRowSvg(drawing, index), graphAlt(layout, index, commit.subject)))}
+            </Box>
           )}
-        </Box>
-      )}
-      <Box flexDirection="row" columnGap={1} alignItems="center">
-        <Text dimColor size="caption">
-          {commits.length} loaded{page.isEnd ? ' · end of this range' : ''}
-          {commits.length > shown.length ? ` · showing first ${shown.length}` : ''}
+
+      <Box flexDirection="row" columnGap="sm" alignItems="center">
+        <Text color="subtle" size="caption" tabular>
+          {commits.length} loaded{page.isEnd ? ' · end of range' : ''}{commits.length > shown.length ? ` · first ${shown.length} drawn` : ''}
         </Text>
+        <Box flexGrow={1} />
         {!page.isEnd && <Button key="log-more" label="Load more" onPress={() => moreLog($)} />}
       </Box>
+
       {commitDetail(ctx, $)}
-      {isWide(ctx) ? null : <Text dimColor size="caption">Widen the panel to see authors and dates.</Text>}
     </Box>
   )
 }

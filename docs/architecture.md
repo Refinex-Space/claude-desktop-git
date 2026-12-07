@@ -10,6 +10,8 @@ hooks/                      the mod: everything that touches the host
   controller.ts             refresh, debounce, log paging, runOperation (the write gate)
   actions.ts                one function per user intent; builds guards, calls the domain
   ui/                       pane, changes, branches, log, misc, dialogs — pure drawing
+  ui/icons.ts               the icon set, its inks, the hairline and the checkbox
+  ui/kit.tsx                shared surfaces: row, heading, inset, empty state, figure
 
 src/                        the Git domain: no host imports at all
   git/exec.ts               argv construction, validation, credential masking, error kinds
@@ -127,7 +129,14 @@ Pathspecs are always passed after `--`. Commit messages go through stdin, never 
 
 ## Drawing
 
-`paneView` composes header → toolbar → tabs → operation bar → dialog → body → result bar. Wide panes put the list and the diff side by side; narrow panes stack them. `isWide(ctx)` is the single breakpoint.
+`paneView` composes header → tabs → operation bar → dialog → body → result bar. Wide panes put the list and the diff side by side; narrow panes stack them. `isWide(ctx)` is the single breakpoint.
+
+Every view composes `ui/kit.tsx` rather than hand-rolling a row, a heading or an empty state, so spacing, alignment and state treatment are decided once. Two facts about the element table shape all of it:
+
+- **`Space` steps, not numbers.** A number is a character cell on every surface; `xs`…`xl` take each surface’s own scale. The kit uses steps throughout, which is what makes the pane follow the desktop’s rhythm instead of the terminal’s.
+- **`Box` sizes are cells; `Svg` sizes are pixels.** A row’s height comes from its content, never from a number that would be read as lines. A hairline is therefore a 1 px `Svg` wider than any pane, cut by an `overflow="hidden"` Box — the same technique the reference filetree mod uses.
+
+Selection and hover live on the row’s `Box` (`backgroundColor` plus `hover`), with the pressable `Button` inside it, because `Svg` passes no press through. Washes are translucent neutrals and icon inks are mid-tones, so one value serves the light and the dark theme: an `Svg` cannot read theme tokens and `$.theme` only sets them.
 
 The graph is one `<Svg>` per commit row, beside that row's `Button`. `drawGraph` produces shapes with `top`/`bottom` pixel spans; `graphRowSvg(drawing, i)` filters the shapes crossing row *i* and emits a standalone SVG with `viewBox="0 i*26 width 26"`. The image's height sets the row height, so no cell→pixel assumption exists, and a long edge appears in every row it crosses — adjacent pages line up.
 
@@ -137,8 +146,8 @@ Diffs use the host's `Code` element with `format="diff"`, so highlighting, wrapp
 
 | Limit | Cause | Consequence |
 |---|---|---|
-| No hunk-level staging | The desktop table has no per-line selection or range primitive; `Code` renders, it does not edit | Whole-file staging with multi-select checkboxes |
-| No shift/cmd-click | `UiPressArgument` carries no modifier state | Explicit `☐`/`☑` per row |
+| No hunk-level staging | The desktop table has no per-line selection or range primitive; `Code` renders, it does not edit | Whole-file staging: one selected path, or one list’s visible paths |
+| No shift/cmd-click | `UiPressArgument` carries no modifier state | One selected path, or a list’s visible paths through its counted bulk action |
 | No inline conflict editor | Same: no editable text surface with per-line control | Base/Ours/Theirs/Working views; the user edits in their editor, then stages |
 | Change lists cap at 200 rows per section | Keeps the tree small enough to redraw quickly | A "+N more — narrow the filter" line, never a silent cut |
 | Commit detail caps at 2000 files | Same | `isTruncated` shown |

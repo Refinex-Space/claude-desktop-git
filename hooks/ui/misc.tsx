@@ -1,7 +1,29 @@
 import type { EngineInterface } from 'claude-code'
 import type { Ctx, El } from './ctx.ts'
 import { shortOid } from './ctx.ts'
+import { Empty, Figure, Icon, Panel, RowSurface, Section } from './kit.tsx'
+import { INK } from './icons.ts'
 import { copyText, openDialog, selectDetailPath, selectStash } from '../actions.ts'
+import type { WorktreeInfo } from '../../src/git/types.ts'
+
+function stashActions(ctx: Ctx, $: EngineInterface, oid: string, selector: string): El {
+  const { Box, Button, Text } = ctx.el
+  return (
+    <Panel el={ctx.el} key={`sa-${oid}`}>
+      <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
+        <Button key="st-apply" label="Apply" variant="primary" onPress={() => openDialog($, { kind: 'stashApply', oid, pop: false })} />
+        <Button key="st-pop" label="Pop…" onPress={() => openDialog($, { kind: 'stashApply', oid, pop: true })} />
+        <Button key="st-branch" label="New branch here…" onPress={() => openDialog($, { kind: 'newBranch', startPoint: oid, switchTo: true })} />
+        <Box flexGrow={1} />
+        <Button key="st-drop" label="Drop…" onPress={() => openDialog($, { kind: 'stashDrop', selector, oid })} />
+      </Box>
+      <Box flexDirection="row" columnGap="xs" alignItems="center">
+        {Icon(ctx.el, 'commit', INK.muted, 12)}
+        <Text color="subtle" size="caption" mono>{shortOid(oid)}</Text>
+      </Box>
+    </Panel>
+  )
+}
 
 export function stashView(ctx: Ctx, $: EngineInterface): El {
   const { Box, Text, Button, Code } = ctx.el
@@ -9,103 +31,136 @@ export function stashView(ctx: Ctx, $: EngineInterface): El {
   const selected = ctx.ui.selection.stashOid
   const entry = stash.find(item => item.oid === selected) ?? null
   const detail = ctx.detail
+  const create = <Button key="st-new" label="Stash changes…" variant="primary" onPress={() => openDialog($, { kind: 'stashPush', includeUntracked: false })} />
+
+  if (stash.length === 0) {
+    return <Empty el={ctx.el} key="st-empty" icon="stash" title="No stashed work." action={create} />
+  }
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
-        <Button key="st-new" label="Stash changes…" variant="primary" onPress={() => openDialog($, { kind: 'stashPush', includeUntracked: false })} />
-        <Text dimColor size="caption">{stash.length} entr{stash.length === 1 ? 'y' : 'ies'}</Text>
+    <Box flexDirection="column" rowGap="sm">
+      <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
+        {create}
+        <Box flexGrow={1} />
+        <Figure el={ctx.el} key="st-count" icon="stash" text={`${stash.length} entr${stash.length === 1 ? 'y' : 'ies'}`} />
       </Box>
-      {stash.length === 0 ? (
-        <Text dimColor size="caption">No stash. Stashing keeps uncommitted work aside without committing it.</Text>
-      ) : (
-        <Box flexDirection="column">
-          {stash.map(item => (
-            <Box flexDirection="column" key={item.oid}>
-              <Button key={`st-${item.oid}`} plain onPress={() => selectStash($, item.oid)}>
-                <Text color={selected === item.oid ? 'claude' : 'subtle'}>{selected === item.oid ? '▸ ' : '  '}</Text>
-                <Text mono size="caption">{item.selector} </Text>
-                <Text wrap="truncate-end">{item.message}</Text>
-              </Button>
-              {selected === item.oid && (
-                <Box flexDirection="row" columnGap={1} flexWrap="wrap" paddingX={2}>
-                  <Button key="st-apply" label="Apply" onPress={() => openDialog($, { kind: 'stashApply', oid: item.oid, pop: false })} />
-                  <Button key="st-pop" label="Pop…" onPress={() => openDialog($, { kind: 'stashApply', oid: item.oid, pop: true })} />
-                  <Button key="st-drop" label="Drop…" onPress={() => openDialog($, { kind: 'stashDrop', selector: item.selector, oid: item.oid })} />
-                  <Button key="st-branch" label="New branch here…" onPress={() => openDialog($, { kind: 'newBranch', startPoint: item.oid, switchTo: true })} />
-                  <Text dimColor size="caption">{shortOid(item.oid)}</Text>
-                </Box>
-              )}
+
+      <Box flexDirection="column">
+        {stash.map(item => {
+          const active = selected === item.oid
+          return (
+            <Box flexDirection="column" key={item.oid} rowGap="xs">
+              <RowSurface el={ctx.el} key={`sr-${item.oid}`} isSelected={active}>
+                <Text color={active ? 'text' : 'subtle'} mono size="caption" weight="medium">{item.selector}</Text>
+                <Button key={`st-${item.oid}`} plain onPress={() => selectStash($, item.oid)}>
+                  <Text size="caption" color={active ? 'text' : undefined} wrap="truncate-end">{item.message}</Text>
+                </Button>
+              </RowSurface>
+              {active && stashActions(ctx, $, item.oid, item.selector)}
             </Box>
-          ))}
-        </Box>
-      )}
+          )
+        })}
+      </Box>
+
       {entry && detail.commit && (
-        <Box flexDirection="column" gap={1} borderStyle="round" borderColor="subtle" paddingX={1}>
-          <Text size="caption" weight="semibold">{entry.selector} · {detail.commit.files.length} file(s)</Text>
-          {detail.commit.files.slice(0, 80).map(file => (
-            <Button key={`st-file-${file.path}`} plain onPress={() => selectDetailPath($, file.path)}>
-              <Text color={ctx.ui.selection.detailPath === file.path ? 'claude' : 'subtle'}>
-                {ctx.ui.selection.detailPath === file.path ? '▸ ' : '  '}
-              </Text>
-              <Text wrap="truncate-end">{file.path}</Text>
-              <Text dimColor size="caption"> {file.isBinary ? 'binary' : `+${file.additions} −${file.deletions}`}</Text>
-            </Button>
-          ))}
-          {detail.diff && !detail.diff.isBinary && detail.diff.patch.length > 0 && (
-            <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="truncate-end" />
+        <Panel el={ctx.el} key="stash-detail">
+          <Section el={ctx.el} key="sd-files-h" title={`${entry.selector} · files`} icon="file" count={detail.commit.files.length} />
+          <Box flexDirection="column">
+            {detail.commit.files.slice(0, 80).map(file => {
+              const active = ctx.ui.selection.detailPath === file.path
+              return (
+                <RowSurface el={ctx.el} key={`sdr-${file.path}`} isSelected={active}>
+                  <Button key={`st-file-${file.path}`} plain onPress={() => selectDetailPath($, file.path)}>
+                    <Text size="caption" color={active ? 'text' : undefined} wrap="truncate-middle">{file.path}</Text>
+                  </Button>
+                  <Box flexGrow={1} />
+                  <Text color="subtle" size="caption" tabular>{file.isBinary ? 'binary' : `+${file.additions} −${file.deletions}`}</Text>
+                </RowSurface>
+              )
+            })}
+            {detail.commit.files.length > 80 && <Text color="subtle" size="caption">+{detail.commit.files.length - 80} more</Text>}
+          </Box>
+          {detail.diff && (
+            detail.diff.isBinary
+              ? <Figure el={ctx.el} key="sd-bin" icon="file" text="Binary file — no text diff" tone={INK.changed} />
+              : detail.diff.patch.length > 0
+                ? <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="truncate-end" />
+                : null
           )}
-        </Box>
+        </Panel>
       )}
     </Box>
   )
 }
 
-export function worktreesView(ctx: Ctx, $: EngineInterface): El {
+/** Badges that change what removing this worktree would mean. */
+function worktreeBadges(ctx: Ctx, worktree: WorktreeInfo): El[] {
+  const { Text } = ctx.el
+  const out: El[] = []
+  if (worktree.isCurrent) out.push(<Text key="w-here" color="claude" size="caption" weight="medium">this session</Text>)
+  if (worktree.isLocked) out.push(<Text key="w-lock" color="warning" size="caption">locked{worktree.lockReason ? `: ${worktree.lockReason}` : ''}</Text>)
+  if (worktree.isPrunable) out.push(<Text key="w-prune" color="warning" size="caption">prunable</Text>)
+  if (worktree.isBare) out.push(<Text key="w-bare" color="subtle" size="caption">bare</Text>)
+  return out
+}
+
+function worktreeRow(ctx: Ctx, $: EngineInterface, worktree: WorktreeInfo): El {
   const { Box, Text, Button } = ctx.el
+  const removable = !worktree.isCurrent && !worktree.isBare
+  return (
+    <Box flexDirection="column" key={worktree.path} rowGap="xs">
+      <RowSurface el={ctx.el} key={`wr-${worktree.path}`} isSelected={worktree.isCurrent}>
+        {Icon(ctx.el, worktree.isCurrent ? 'circle-check' : 'worktree', worktree.isCurrent ? INK.accent : INK.muted, 13)}
+        <Text size="caption" mono weight={worktree.isCurrent ? 'semibold' : 'regular'} wrap="truncate-middle">{worktree.path}</Text>
+        <Box flexGrow={1} />
+        <Box flexDirection="row" columnGap="sm" alignItems="center">{worktreeBadges(ctx, worktree)}</Box>
+      </RowSurface>
+      <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap" paddingX="sm">
+        {Icon(ctx.el, worktree.isDetached ? 'commit' : 'branch', INK.muted, 12)}
+        <Text color={worktree.isDetached ? 'warning' : 'subtle'} size="caption" mono wrap="truncate-end">
+          {worktree.branch ?? (worktree.isDetached ? `detached ${shortOid(worktree.head ?? '')}` : '—')}
+        </Text>
+        {removable && <Box flexGrow={1} />}
+        {removable && (
+          <Box flexDirection="row" columnGap="sm" alignItems="center">
+            <Button key={`wt-copy-${worktree.path}`} plain onPress={() => copyText($, worktree.path, 'desktop')}>
+              <Text color="subtle" size="caption">Copy path</Text>
+            </Button>
+            <Button key={`wt-rm-${worktree.path}`} plain dimColor={worktree.isLocked} onPress={() => openDialog($, { kind: 'removeWorktree', path: worktree.path })}>
+              <Text color="subtle" size="caption">Remove…</Text>
+            </Button>
+          </Box>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
+export function worktreesView(ctx: Ctx, $: EngineInterface): El {
+  const { Box, Text } = ctx.el
   const worktrees = ctx.snapshot.worktrees
   const repo = ctx.snapshot.repo
   const head = ctx.snapshot.status?.head
   const startPoint = head?.kind === 'branch' ? head.branch : head?.kind === 'detached' ? head.oid : 'HEAD'
+  const { Button } = ctx.el
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
+    <Box flexDirection="column" rowGap="sm">
+      <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
         <Button key="wt-new" label="Add worktree…" variant="primary" onPress={() => openDialog($, { kind: 'newWorktree', startPoint })} />
-        <Text dimColor size="caption">{worktrees.length} working tree(s)</Text>
+        <Box flexGrow={1} />
+        <Figure el={ctx.el} key="wt-count" icon="worktree" text={`${worktrees.length} worktree${worktrees.length === 1 ? '' : 's'}`} />
       </Box>
-      <Text dimColor size="caption">
-        A worktree is another checkout of this repository. This session stays in its own working tree; the panel never switches it.
-      </Text>
-      <Box flexDirection="column" gap={1}>
-        {worktrees.map(worktree => (
-          <Box flexDirection="column" key={worktree.path} borderStyle={worktree.isCurrent ? 'round' : undefined} borderColor="claude" paddingX={worktree.isCurrent ? 1 : 0}>
-            <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
-              <Text weight={worktree.isCurrent ? 'semibold' : undefined} wrap="truncate-middle">{worktree.path}</Text>
-              {worktree.isCurrent && <Text color="claude" size="caption">this session</Text>}
-              {worktree.isLocked && <Text color="warning" size="caption">locked{worktree.lockReason ? `: ${worktree.lockReason}` : ''}</Text>}
-              {worktree.isPrunable && <Text color="warning" size="caption">prunable</Text>}
-              {worktree.isBare && <Text dimColor size="caption">bare</Text>}
-            </Box>
-            <Text dimColor size="caption" mono>
-              {worktree.branch ?? (worktree.isDetached ? `detached ${shortOid(worktree.head ?? '')}` : '—')}
-            </Text>
-            {!worktree.isCurrent && !worktree.isBare && (
-              <Box flexDirection="row" columnGap={1}>
-                <Button
-                  key={`wt-rm-${worktree.path}`}
-                  label="Remove…"
-                  dimColor={worktree.isLocked}
-                  onPress={() => openDialog($, { kind: 'removeWorktree', path: worktree.path })}
-                />
-                <Button key={`wt-copy-${worktree.path}`} plain label="Copy path" onPress={() => copyText($, worktree.path, 'desktop')} />
-              </Box>
-            )}
-          </Box>
-        ))}
-      </Box>
+
+      {worktrees.length === 0
+        ? <Empty el={ctx.el} key="wt-empty" icon="worktree" title="No worktrees reported." />
+        : <Box flexDirection="column" rowGap="xs">{worktrees.map(worktree => worktreeRow(ctx, $, worktree))}</Box>}
+
       {repo?.isLinkedWorktree && (
-        <Text dimColor size="caption">This session is in a linked worktree; its git dir is {repo.gitDir}.</Text>
+        <Box flexDirection="row" columnGap="xs" alignItems="center">
+          {Icon(ctx.el, 'worktree', INK.muted, 12)}
+          <Text color="subtle" size="caption" mono wrap="truncate-middle">git dir {repo.gitDir}</Text>
+        </Box>
       )}
     </Box>
   )

@@ -28,11 +28,11 @@ Answer `y` to add the marketplace, then pick a scope. Open the pane with `/git` 
 
 ## The pane
 
-**Changes** — staged and unstaged lists kept apart, so one file can appear on both sides. Tick paths with the checkbox to select several, then Stage or Unstage exactly those. The diff renders through the host's own code element with `format="diff"`. Untracked files show their full text as an addition; conflicted files offer Working / Base / Ours / Theirs. The commit box takes a message you write, shows whether repository hooks will run, and keeps your message when a commit fails.
+**Changes** — staged and unstaged lists kept apart, so one file can appear on both sides. Press a path to select it and read its diff; Stage, Unstage and Discard sit beside that file’s name. Each list heading carries one bulk action scoped to the paths it currently shows, with the count in its label. The diff renders through the host's own code element with `format="diff"`. Untracked files show their full text as an addition; conflicted files offer Working / Base / Ours / Theirs. The commit box takes a message you write, shows whether repository hooks will run, and keeps your message when a commit fails.
 
 **Branches** — local, remote and tag groups with search and collapse, ahead/behind, upstream and gone-upstream markers, and which worktree holds a branch. Create, switch, track, rename, delete, set upstream, compare, merge, rebase.
 
-**Log** — a real parent-child DAG drawn as vector lanes, one SVG per row so the graph lines up at any row height. Pagination, current-branch/all-refs scope, message and hash search, commit detail with per-parent diff selection for merges, cherry-pick, revert, branch and tag from any commit.
+**History** — a real parent-child DAG drawn as vector lanes, one SVG per row so the graph lines up at any row height. Pagination, current-branch/all-refs scope, message and hash search, commit detail with per-parent diff selection for merges, cherry-pick, revert, branch and tag from any commit.
 
 **Stash** — list with selector and message, per-stash file list and diff, apply, pop and drop.
 
@@ -61,19 +61,19 @@ The host's process API disables repository hooks for every child process (`-c co
 
 ## Configuration
 
-Set in the mod's settings, or in the pane's ⚙ dialog:
+Set in the mod's settings, or in the pane's Settings dialog:
 
 | Key | Default | Meaning |
 |---|---|---|
 | `repoHooks` | `repo` | `repo` runs the repository's own hooks on user-initiated writes; `host` keeps the host's hooks-off policy |
 | `autoRefresh` | `turn` | Refresh when a turn ends (`turn`), also on file tools (`tool`), or only on demand (`off`) |
 | `autoFetch` | `false` | Background fetch of the current remote, rate-limited to once per 5 minutes, never pruning |
-| `pageSize` | `120` | Commits per page in the Log view |
+| `pageSize` | `120` | Commits per page in the History view |
 | `openOnStart` | `false` | Open the pane when a Desktop session starts |
 
 ## Verification status
 
-Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (59 unit tests), and the mod's hooks and drawing under the **real engine** (27 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, and a commit with a real `pre-commit` hook.
+Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (59 unit tests), and the mod's hooks and drawing under the **real engine** (32 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, and a commit with a real `pre-commit` hook.
 
 ## Development
 

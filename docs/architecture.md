@@ -10,8 +10,9 @@ hooks/                      the mod: everything that touches the host
   controller.ts             refresh, debounce, log paging, runOperation (the write gate)
   actions.ts                one function per user intent; builds guards, calls the domain
   ui/                       pane, changes, branches, log, misc, dialogs — pure drawing
-  ui/icons.ts               the icon set, its inks, the hairline and the checkbox
-  ui/kit.tsx                shared surfaces: row, heading, inset, empty state, figure
+  ui/icons.ts               the icon set, its inks and the hairline
+  ui/kit.tsx                shared surfaces: row, heading, inset, empty state, figure, checkbox
+  ui/strings.ts             every interface message, en + zh; Git output is never translated
 
 src/                        the Git domain: no host imports at all
   git/exec.ts               argv construction, validation, credential masking, error kinds
@@ -19,6 +20,7 @@ src/                        the Git domain: no host imports at all
   git/repo.ts               repository/worktree resolution, hooks path, operation detection
   git/read.ts               status, refs, log, diffs, stash, conflicts, compare
   git/write.ts              guarded write operations
+  git/message.ts            the commit-draft request: budgets, masking, reply cleaning
   graph/lanes.ts            DAG lane allocation and per-row SVG
 
 types/index.d.ts            the state contract: every plain shape, self-contained
@@ -129,6 +131,22 @@ Output truncation is checked (`isStdoutTruncated`) and becomes `GitError('trunca
 
 Pathspecs are always passed after `--`. Commit messages go through stdin, never argv.
 
+## The one model call
+
+Everything else in this mod is a deterministic local Git program. Generate is the single exception, and it is bounded so that it cannot become a second write path:
+
+- **Pressed, never automatic.** No hook, refresh or timer calls a model. `$.model.complete` appears once, in `generateCommitMessage`.
+- **Text out, text in.** The reply is cleaned and written to `draft.commitMessage`. Nothing stages, commits or touches the working tree; committing the draft goes through the same guard as a message the person typed.
+- **Scope is what was on screen.** The ticked paths, or every change when nothing is ticked. All patches are read *before* the call, so the draft describes one consistent moment of the repository.
+- **Bounded.** 4 KB per file, 24 KB for the whole request, 40 patches read, 2048 output tokens, 60 s. Whatever did not fit is named without its patch and the panel says the context was cut, so a partial draft is never passed off as a complete one.
+- **Masked.** `redactSecrets` runs over every patch on its way out: private-key blocks, the common token formats, URL userinfo and assignments to names that mean a secret. Best effort and deliberately narrow — it can miss an unusual shape, and it may mask an ordinary value named `token`, which costs a word of context rather than correctness. The diff on screen is never altered. The count is reported.
+- **Cancellable.** An `AbortController` in the module, as the API's own documentation shows; a second press cuts the call and no draft arrives.
+- **Yours to choose.** `commitModel` is `session` (this session's own model), an alias, or `custom` with a full id — so a model newer than the panel's list is still reachable.
+
+The request carries the branch, the scoped paths with their Git status letters, the recent commit subjects and the patches. The subjects come first in the instructions: follow the repository's own convention, and only fall back to Conventional Commits when there is no history to follow. That is the same context the official `commit-commands` plugin gathers (`git status`, the combined diff, the branch, a short log), narrowed to the scope the person chose.
+
+`src/git/message.ts` holds the budgets, the masking and the reply cleaning as pure functions, so all of it is tested without a repository or an API.
+
 ## Drawing
 
 `paneView` composes header → tabs → operation bar → dialog → body → result bar. Wide panes put the list and the diff side by side; narrow panes stack them. `isWide(ctx)` is the single breakpoint.
@@ -140,20 +158,40 @@ Every view composes `ui/kit.tsx` rather than hand-rolling a row, a heading or an
 
 Selection and hover live on the row’s `Box` (`backgroundColor` plus `hover`), with the pressable `Button` inside it, because `Svg` passes no press through. Washes are translucent neutrals and icon inks are mid-tones, so one value serves the light and the dark theme: an `Svg` cannot read theme tokens and `$.theme` only sets them.
 
+**A `Button` takes only strings and `Text`.** The engine refuses any other child outright — `Button … holds strings and Text, not <Box>` — and skips the whole render hook when it sees one. That decides two things: an icon sits *beside* its Button inside a keyed Box (`Action`), never inside it; and a checkbox is a `Text` glyph (`☐` / `☑`), not a drawn box, so it can be a Button's own child and take the press. A bordered Box would fail twice over, since a border spends a cell on each side of a one-cell box.
+
+### Two targets on one row
+
+A change row carries two independent presses: `pick:<side>:<path>` ticks the path into `selection.paths`, and `<side>:<path>` opens its diff in `selection.detailPath`. They never disturb each other, so ticking a few files while reading a fourth is one gesture each — the IDE arrangement, without modifier keys the press event does not carry. The ticked set spans sections, and `Stage N` / `Unstage N` act on exactly it.
+
 The graph is one `<Svg>` per commit row, beside that row's `Button`. `drawGraph` produces shapes with `top`/`bottom` pixel spans; `graphRowSvg(drawing, i)` filters the shapes crossing row *i* and emits a standalone SVG with `viewBox="0 i*26 width 26"`. The image's height sets the row height, so no cell→pixel assumption exists, and a long edge appears in every row it crosses — adjacent pages line up.
 
-Diffs use the host's `Code` element with `format="diff"`, so highlighting, wrapping and theme come from the host rather than from a reimplementation.
+Diffs use the host's `Code` element with `format="diff"`, so highlighting, wrapping and theme come from the host rather than from a reimplementation. `wrap="wrap"` keeps a long line readable instead of cutting its end, and the patch is cut *between* hunks when it is cut at all: a hunk cut in half parses as no hunks, which drops the whole drawing back to plain uncoloured text.
+
+The diff sits in a Box capped at what the window has left (`scroll.bodyRows` less the pane's chrome, the commit box and, stacked, the list) with `overflow="hidden"`. The cap clips the *drawing*, not the source: the whole patch still reaches `Code`, so gutters and colouring survive. `diffExpanded` lifts the cap on one press. This is what keeps a long patch from pushing the commit box out of the window.
+
+### Language
+
+Every interface string goes through `ui/strings.ts`, a `[en, zh]` table keyed by message id, selected by the `language` pref. Three rules keep it honest: Git's own output is never translated; element keys never depend on the language, so a control's address is stable; and the domain under `src/` stays language-free — an in-progress operation's label is mapped to a message id in the drawing layer, not rewritten in the domain.
+
+### Sizing a field, and pinning a footer
+
+`Input` and `Select` have no width prop: each takes the width of the Box it sits in. `flexGrow` sizes the box but not the field, so a field that should fill its row needs an explicit cell width on that Box (`fieldWidth`).
+
+The pane root claims the body's window with `minHeight={scroll.bodyRows}` and the view grows into it, which puts the commit box at the bottom of the pane rather than under a short list. Transient notices are drawn above the view so they never move the footer.
 
 ## Known limits
 
 | Limit | Cause | Consequence |
 |---|---|---|
-| No hunk-level staging | The desktop table has no per-line selection or range primitive; `Code` renders, it does not edit | Whole-file staging: one selected path, or one list’s visible paths |
-| No shift/cmd-click | `UiPressArgument` carries no modifier state | One selected path, or a list’s visible paths through its counted bulk action |
+| No hunk-level staging | The desktop table has no per-line selection or range primitive; `Code` renders, it does not edit | Whole-file staging: the ticked set, or one list’s visible paths |
+| No shift/cmd-click | `UiPressArgument` carries no modifier state | A per-row checkbox is the multi-select; ticks span sections |
+| No right-click menu on a pane row | `ContextMenu` props name transcript content (`row`, `link`, `selection`, `code`), never an element inside a plugin pane | Press a row to open its action panel |
 | No inline conflict editor | Same: no editable text surface with per-line control | Base/Ours/Theirs/Working views; the user edits in their editor, then stages |
 | Change lists cap at 200 rows per section | Keeps the tree small enough to redraw quickly | A "+N more — narrow the filter" line, never a silent cut |
 | Commit detail caps at 2000 files | Same | `isTruncated` shown |
-| Patches cap at 120,000 characters | Same | Cut at a line boundary, cut shown |
+| Patches cap at 90,000 characters | One `Code` drawing takes 100,000 in all, so the cut stays under the host's ceiling | Cut between hunks, cut shown |
+| A draft reads 40 patches, 24 KB | One request has to stay bounded | The rest named without a patch; "context cut to fit" shown |
 | Local sessions only | Brief scope | No WSL/SSH/remote/cloud handling |
 
 ## Performance

@@ -1,5 +1,7 @@
 import type { ElementTable, RenderElement } from 'claude-code'
-import type { GitActivity, GitDetail, GitDraft, GitPrefs, GitSnapshot, GitUiState } from '../../types/index.js'
+import type { GitActivity, GitDetail, GitDraft, GitLanguage, GitPrefs, GitSnapshot, GitUiState } from '../../types/index.js'
+import { translate } from './strings.ts'
+import type { MessageKey } from './strings.ts'
 
 /**
  * What every view function receives.
@@ -10,6 +12,9 @@ import type { GitActivity, GitDetail, GitDraft, GitPrefs, GitSnapshot, GitUiStat
 export type Ctx = {
   el: ElementTable<'desktop'>
   columns: number
+  /** The pane body's room in rows, so a footer can sit at the bottom of it. */
+  rows: number
+  lang: GitLanguage
   snapshot: GitSnapshot
   ui: GitUiState
   detail: GitDetail
@@ -19,6 +24,22 @@ export type Ctx = {
 }
 
 export type El = RenderElement
+
+/** One interface message in the panel's language. */
+export function t(ctx: Ctx, key: MessageKey, params?: Record<string, string | number>): string {
+  return translate(ctx.lang, key, params)
+}
+
+/**
+ * How wide a text field may be, in cells.
+ *
+ * `Input` has no width of its own: it takes the width of the Box it sits in, so
+ * a field that should fill its row needs that width spelled out rather than
+ * left to `flexGrow`, which sizes the box but not the field inside it.
+ */
+export function fieldWidth(ctx: Ctx, reserved: number): number {
+  return Math.max(12, ctx.columns - reserved)
+}
 
 /** Two columns only when the pane is wide enough for both to read. */
 export function isWide(ctx: Ctx): boolean {

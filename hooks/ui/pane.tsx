@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 import type { Ctx, El } from './ctx.ts'
-import { relativeTime } from './ctx.ts'
+import { relativeTime, t } from './ctx.ts'
 import { Action, Empty, Figure, Icon, Rule } from './kit.tsx'
 import { INK, RULE_WIDTH, hairline } from './icons.ts'
 import type { IconName } from './icons.ts'
+import type { MessageKey } from './strings.ts'
 import { advance, dismissResult, fetchRemote, openDialog, pushCurrent, setTab } from '../actions.ts'
 import { refresh } from '../controller.ts'
 import { changesView } from './changes.tsx'
@@ -13,12 +14,12 @@ import { stashView, worktreesView } from './misc.tsx'
 import { dialogView } from './dialogs.tsx'
 import type { GitTab } from '../../types/index.js'
 
-const TABS: { key: GitTab; label: string; icon: IconName }[] = [
-  { key: 'changes', label: 'Changes', icon: 'file' },
-  { key: 'branches', label: 'Branches', icon: 'branch' },
-  { key: 'log', label: 'History', icon: 'commit' },
-  { key: 'stash', label: 'Stash', icon: 'stash' },
-  { key: 'worktrees', label: 'Worktrees', icon: 'worktree' },
+const TABS: { key: GitTab; label: MessageKey; icon: IconName }[] = [
+  { key: 'changes', label: 'tabChanges', icon: 'file' },
+  { key: 'branches', label: 'tabBranches', icon: 'branch' },
+  { key: 'log', label: 'tabHistory', icon: 'commit' },
+  { key: 'stash', label: 'tabStash', icon: 'stash' },
+  { key: 'worktrees', label: 'tabWorktrees', icon: 'worktree' },
 ]
 
 function headLabel(ctx: Ctx): string {
@@ -35,10 +36,10 @@ function repoBadges(ctx: Ctx): El[] {
   const repo = ctx.snapshot.repo
   if (!repo) return []
   const out: El[] = []
-  if (repo.isLinkedWorktree) out.push(<Text key="b-wt" color="subtle" size="caption">worktree</Text>)
-  if (repo.superproject) out.push(<Text key="b-sub" color="subtle" size="caption">submodule</Text>)
-  if (repo.isShallow) out.push(<Text key="b-sh" color="warning" size="caption">shallow</Text>)
-  if (repo.isBare) out.push(<Text key="b-bare" color="subtle" size="caption">bare</Text>)
+  if (repo.isLinkedWorktree) out.push(<Text key="b-wt" color="subtle" size="caption">{t(ctx, 'badgeWorktree')}</Text>)
+  if (repo.superproject) out.push(<Text key="b-sub" color="subtle" size="caption">{t(ctx, 'badgeSubmodule')}</Text>)
+  if (repo.isShallow) out.push(<Text key="b-sh" color="warning" size="caption">{t(ctx, 'badgeShallow')}</Text>)
+  if (repo.isBare) out.push(<Text key="b-bare" color="subtle" size="caption">{t(ctx, 'badgeBare')}</Text>)
   return out
 }
 
@@ -63,31 +64,31 @@ function header(ctx: Ctx, $: EngineInterface): El {
   return (
     <Box flexDirection="column" rowGap="xs">
       <Box flexDirection="row" alignItems="center" columnGap="sm" flexWrap="wrap">
-        <Text weight="semibold" wrap="truncate-end">{repo?.name ?? 'No repository'}</Text>
+        <Text weight="semibold" wrap="truncate-end">{repo?.name ?? t(ctx, 'noRepository')}</Text>
         {repoBadges(ctx)}
         <Box flexGrow={1} />
         {snapshot.isLoading
-          ? <Figure el={ctx.el} key="h-load" icon="refresh" text="refreshing" />
+          ? <Figure el={ctx.el} key="h-load" icon="refresh" text={t(ctx, 'refreshing')} />
           : snapshot.loadedAt > 0
             ? <Figure el={ctx.el} key="h-time" icon="clock" text={relativeTime(Math.floor(snapshot.loadedAt / 1000), Date.now())} />
             : null}
-        <Action el={ctx.el} key="tb-refresh" icon="refresh" label="Refresh" hotkey="r" onPress={() => void refresh($, { isFull: true })} />
-        <Action el={ctx.el} key="tb-settings" icon="settings" label="Settings" onPress={() => void openDialog($, { kind: 'settings' })} />
+        <Action el={ctx.el} key="tb-refresh" icon="refresh" label={t(ctx, 'refresh')} hotkey="r" onPress={() => void refresh($, { isFull: true })} />
+        <Action el={ctx.el} key="tb-settings" icon="settings" label={t(ctx, 'settings')} onPress={() => void openDialog($, { kind: 'settings' })} />
       </Box>
 
       {repo && (
         <Box flexDirection="row" alignItems="center" columnGap="sm" flexWrap="wrap">
           <Box flexDirection="row" alignItems="center" columnGap="xs">
             {Icon(ctx.el, detached ? 'commit' : 'branch', detached ? INK.changed : INK.accent, 14)}
-            <Text color={detached ? 'warning' : 'claude'} mono weight="medium" wrap="truncate-end">{headLabel(ctx)}</Text>
-            {head?.kind === 'unborn' && <Text color="subtle" size="caption">no commits</Text>}
-            {detached && <Text color="subtle" size="caption">detached</Text>}
+            <Text color={detached ? 'warning' : 'text'} mono weight="semibold" wrap="truncate-end">{headLabel(ctx)}</Text>
+            {head?.kind === 'unborn' && <Text color="subtle" size="caption">{t(ctx, 'noCommits')}</Text>}
+            {detached && <Text color="subtle" size="caption">{t(ctx, 'detached')}</Text>}
           </Box>
           {upstream && (
             <Box flexDirection="row" alignItems="center" columnGap="xs">
               <Text color="subtle" size="caption" wrap="truncate-end">{upstream.short}</Text>
               {upstream.isGone
-                ? <Text color="warning" size="caption">gone</Text>
+                ? <Text color="warning" size="caption">{t(ctx, 'gone')}</Text>
                 : (
                     <Box flexDirection="row" alignItems="center" columnGap="xs">
                       {upstream.ahead > 0 && <Figure el={ctx.el} key="h-ahead" icon="arrow-up" text={String(upstream.ahead)} tone={INK.added} />}
@@ -96,15 +97,15 @@ function header(ctx: Ctx, $: EngineInterface): El {
                   )}
             </Box>
           )}
-          {counts?.conflicted ? <Figure el={ctx.el} key="h-conf" icon="alert" text={`${counts.conflicted} conflicted`} tone={INK.danger} /> : null}
+          {counts?.conflicted ? <Figure el={ctx.el} key="h-conf" icon="alert" text={t(ctx, 'conflictedCount', { n: counts.conflicted })} tone={INK.danger} /> : null}
           <Box flexGrow={1} />
           <Box flexDirection="row" alignItems="center" columnGap="xs">
-            <Action el={ctx.el} key="tb-fetch" icon="cloud" label="Fetch" isDisabled={remote === null || busy} onPress={() => { if (remote) void fetchRemote($, remote) }} />
+            <Action el={ctx.el} key="tb-fetch" icon="cloud" label={t(ctx, 'fetch')} isDisabled={remote === null || busy} onPress={() => { if (remote) void fetchRemote($, remote) }} />
             <Action
               el={ctx.el}
               key="tb-pull"
               icon="arrow-down"
-              label="Pull"
+              label={t(ctx, 'pull')}
               isDisabled={!canSync || busy}
               onPress={() => {
                 if (!canSync || head.kind !== 'branch') return
@@ -117,7 +118,7 @@ function header(ctx: Ctx, $: EngineInterface): El {
                 })
               }}
             />
-            <Action el={ctx.el} key="tb-push" icon="arrow-up" label="Push" isDisabled={!canSync || busy} onPress={() => { if (canSync) void pushCurrent($) }} />
+            <Action el={ctx.el} key="tb-push" icon="arrow-up" label={t(ctx, 'push')} isDisabled={!canSync || busy} onPress={() => { if (canSync) void pushCurrent($) }} />
           </Box>
         </Box>
       )}
@@ -154,7 +155,7 @@ function tabs(ctx: Ctx, $: EngineInterface): El {
           >
             {Icon(ctx.el, tab.icon, active ? INK.accent : INK.muted, 13)}
             <Button key={`tab-${tab.key}`} plain onPress={() => setTab($, tab.key)}>
-              <Text size="caption" weight={active ? 'semibold' : 'regular'} color={active ? 'text' : 'subtle'}>{tab.label}</Text>
+              <Text size="caption" weight={active ? 'semibold' : 'regular'} color={active ? 'text' : 'subtle'}>{t(ctx, tab.label)}</Text>
               {count > 0 && <Text size="caption" color={active ? 'text' : 'subtle'} tabular> {count}</Text>}
             </Button>
             {active && (
@@ -173,12 +174,22 @@ function operationBar(ctx: Ctx, $: EngineInterface): El | null {
   const operation = ctx.snapshot.operation
   if (!operation) return null
   const { Box, Text, Button } = ctx.el
+  const byKind: Record<string, MessageKey> = {
+    'rebase-merge': 'opRebase',
+    'rebase-apply': 'opRebaseApply',
+    merge: 'opMerge',
+    'cherry-pick': 'opCherryPick',
+    revert: 'opRevert',
+    bisect: 'opBisect',
+  }
+  const key = byKind[operation.kind]
+  const label = operation.label === 'git am in progress' ? t(ctx, 'opAm') : key ? t(ctx, key) : operation.label
   return (
     <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" backgroundColor={INK.field}>
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {Icon(ctx.el, 'alert', INK.changed, 14)}
-        <Text color="warning" weight="semibold" size="caption">{operation.label}</Text>
-        {operation.hasConflicts && <Text color="error" size="caption">conflicts to resolve</Text>}
+        <Text color="warning" weight="semibold" size="caption">{label}</Text>
+        {operation.hasConflicts && <Text color="error" size="caption">{t(ctx, 'conflictsToResolve')}</Text>}
       </Box>
       {operation.headName && (
         <Text color="subtle" size="caption" mono wrap="truncate-end">
@@ -186,9 +197,9 @@ function operationBar(ctx: Ctx, $: EngineInterface): El | null {
         </Text>
       )}
       <Box flexDirection="row" columnGap="sm">
-        {operation.canContinue && <Button key="op-continue" label="Continue" variant="primary" onPress={() => advance($, 'continue')} />}
-        {operation.canSkip && <Button key="op-skip" label="Skip" onPress={() => advance($, 'skip')} />}
-        {operation.canAbort && <Button key="op-abort" label="Abort" onPress={() => advance($, 'abort')} />}
+        {operation.canContinue && <Button key="op-continue" label={t(ctx, 'opContinue')} variant="primary" onPress={() => advance($, 'continue')} />}
+        {operation.canSkip && <Button key="op-skip" label={t(ctx, 'opSkip')} onPress={() => advance($, 'skip')} />}
+        {operation.canAbort && <Button key="op-abort" label={t(ctx, 'opAbort')} onPress={() => advance($, 'abort')} />}
       </Box>
     </Box>
   )
@@ -207,13 +218,13 @@ function resultBar(ctx: Ctx, $: EngineInterface): El | null {
         <Text color={result.ok ? 'success' : 'error'} weight="medium" size="caption" wrap="truncate-end">{result.label}</Text>
         <Box flexGrow={1} />
         <Button key="result-dismiss" plain onPress={() => dismissResult($)}>
-          <Text color="subtle" size="caption">Dismiss</Text>
+          <Text color="subtle" size="caption">{t(ctx, 'dismiss')}</Text>
         </Button>
       </Box>
       {lines.slice(0, 6).map((line, index) => (
         <Text key={`res-${index}`} color="subtle" size="caption" mono wrap="truncate-end">{line}</Text>
       ))}
-      {lines.length > 6 && <Text color="subtle" size="caption">+{lines.length - 6} more</Text>}
+      {lines.length > 6 && <Text color="subtle" size="caption">{t(ctx, 'moreLines', { n: lines.length - 6 })}</Text>}
     </Box>
   )
 }
@@ -233,7 +244,7 @@ function busyLine(ctx: Ctx): El | null {
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {Icon(ctx.el, 'clock', INK.muted, 13)}
-        <Text color="subtle" size="caption">Claude is working — tree-changing actions wait</Text>
+        <Text color="subtle" size="caption">{t(ctx, 'claudeWorking')}</Text>
       </Box>
     )
   }
@@ -243,14 +254,14 @@ function busyLine(ctx: Ctx): El | null {
 function body(ctx: Ctx, $: EngineInterface): El {
   const { Box, Text } = ctx.el
   if (ctx.snapshot.isOutsideRepo || ctx.snapshot.repo === null) {
-    return <Empty el={ctx.el} key="no-repo" icon="branch" title="This folder is not a Git repository." />
+    return <Empty el={ctx.el} key="no-repo" icon="branch" title={t(ctx, 'notARepo')} />
   }
   if (ctx.snapshot.error !== null) {
     return (
       <Box flexDirection="column" rowGap="xs" paddingY="sm">
         <Box flexDirection="row" alignItems="center" columnGap="xs">
           {Icon(ctx.el, 'alert', INK.danger, 14)}
-          <Text color="error">Could not read the repository.</Text>
+          <Text color="error">{t(ctx, 'readFailed')}</Text>
         </Box>
         <Text color="subtle" size="caption" mono wrap="wrap">{ctx.snapshot.error}</Text>
       </Box>
@@ -270,19 +281,38 @@ function body(ctx: Ctx, $: EngineInterface): El {
   }
 }
 
+/**
+ * The pane.
+ *
+ * The root is at least as tall as the body's window, and the view grows to fill
+ * it, so a view with a footer — the commit box — puts that footer at the bottom
+ * of the pane instead of leaving it floating under a short list. Transient
+ * notices sit above the view so they never push the footer around.
+ */
 export function paneView(ctx: Ctx, $: EngineInterface): El {
   const { Box } = ctx.el
   const dialog = ctx.ui.dialog === null ? null : dialogView(ctx, $)
   return (
-    <Box flexDirection="column" width={ctx.columns} rowGap="sm" paddingX="sm" paddingY="sm">
+    <Box
+      flexDirection="column"
+      width={ctx.columns}
+      minHeight={ctx.rows > 0 ? ctx.rows : undefined}
+      rowGap="sm"
+      paddingX="sm"
+      paddingY="sm"
+    >
       {header(ctx, $)}
       {Rule(ctx.el, 'rule-head')}
       {tabs(ctx, $)}
       {operationBar(ctx, $)}
+      {resultBar(ctx, $)}
       {busyLine(ctx)}
       {dialog}
-      {dialog === null ? body(ctx, $) : null}
-      {resultBar(ctx, $)}
+      {dialog === null && (
+        <Box flexDirection="column" flexGrow={1}>
+          {body(ctx, $)}
+        </Box>
+      )}
     </Box>
   )
 }

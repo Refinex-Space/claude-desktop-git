@@ -1,6 +1,6 @@
 {
   "name": "desktop-git",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "An IDE-grade Git source control panel for Claude Desktop, powered by the Claude Code Mods API.",
   "author": {
     "name": "Refinex-Space"
@@ -9,6 +9,13 @@
   "keywords": ["git", "source-control", "desktop", "pane", "diff", "branch", "log"],
   "types": "./types/index.d.ts",
   "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Panel language",
+      "description": "Language of the panel interface. Git output, hashes, paths and commit messages are never translated.",
+      "options": ["en", "zh"],
+      "default": "en"
+    },
     "repoHooks": {
       "type": "string",
       "title": "Repository hooks",
@@ -40,6 +47,19 @@
       "title": "Open the panel at session start",
       "description": "Open the Git panel when a Desktop session starts. Off by default so the session keeps focus.",
       "default": false
+    },
+    "commitModel": {
+      "type": "string",
+      "title": "Commit message model",
+      "description": "Which model writes a commit-message draft when you press Generate. 'session' follows the model this session runs on; 'custom' uses commitModelId. Nothing is sent until you press it, and the draft only fills the message field.",
+      "options": ["session", "haiku", "sonnet", "opus", "custom"],
+      "default": "session"
+    },
+    "commitModelId": {
+      "type": "string",
+      "title": "Custom commit message model id",
+      "description": "A full model id or alias, used when commitModel is 'custom'.",
+      "default": ""
     }
   }
 }

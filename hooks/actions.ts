@@ -7,6 +7,9 @@ import * as ops from '../src/git/write.ts'
 import type { Guard, PathExpectation, WriteContext } from '../src/git/write.ts'
 import { compareRefs, loadConflicts, loadFileDiff, loadStashFiles, readStage } from '../src/git/read.ts'
 import type { DiffSource } from '../src/git/read.ts'
+import { MAX_SUBJECT_SAMPLES, buildCommitPrompt, cleanCommitMessage } from '../src/git/message.ts'
+import type { ContextFile } from '../src/git/message.ts'
+import { translate } from './ui/strings.ts'
 import { execAdapter, fsAdapter } from './host.ts'
 import { emptyDetail, getActivity, getDraft, getPrefs, getSnapshot, getUi, patchActivity, patchDetail, patchDraft, patchPrefs, patchUi } from './state.ts'
 import { hooksPolicyFor, loadMoreLog, openCommit, refresh, runOperation, setLogScope } from './controller.ts'
@@ -154,15 +157,8 @@ export async function dismissResult($: EngineInterface): Promise<void> {
 
 /* -------------------------------------------------------------- changes */
 
-/** Load the diff for the one selected path, or clear the panel for many. */
-async function showSelection($: EngineInterface): Promise<void> {
-  const state = await getUi($)
-  if (state.selection.paths.length !== 1) {
-    await patchDetail($, value => ({ ...value, diff: null, stage: null, stageText: null }))
-    return
-  }
-  const path = state.selection.paths[0] ?? ''
-  const side = state.selection.diffSide
+/** Load the diff for the path being viewed. */
+async function showPath($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
   const current = await getSnapshot($)
   const entry = current.status?.entries.find(item => item.path === path)
   const source: DiffSource =
@@ -175,19 +171,52 @@ async function showSelection($: EngineInterface): Promise<void> {
 }
 
 /**
- * Select one path, or clear it when the same row is pressed again.
- *
- * The Mod UI's press argument carries no modifier keys and an `Svg` takes no
- * press, so there is no per-row checkbox: a row is the unit of selection, and a
- * list's bulk action covers the paths that list shows.
+ * Open one file's diff. This is the row's name, not its checkbox: what is on
+ * screen and what is ticked are two different things, as in an IDE.
  */
 export async function selectPath($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
+  const state = await getUi($)
+  const closing = state.selection.detailPath === path
+  await patchUi($, value => ({
+    ...value,
+    selection: { ...value.selection, detailPath: closing ? null : path, diffSide: side },
+  }))
+  if (closing) {
+    await patchDetail($, value => ({ ...value, diff: null, stage: null, stageText: null }))
+    return
+  }
+  await showPath($, path, side)
+}
+
+/**
+ * Tick one path in or out of the set a Stage / Unstage will act on.
+ *
+ * The set spans sections, so a staged file and an untracked one can be picked
+ * together. The Mod UI's press carries no modifier keys, so the checkbox is
+ * the multi-select — drawn with the host's own Box and Text, inside the Button
+ * that takes the press, because an `Svg` passes no press through.
+ */
+export async function togglePath($: EngineInterface, path: string): Promise<void> {
   await patchUi($, value => {
     const already = value.selection.paths.includes(path)
-    const paths = already && value.selection.paths.length === 1 ? [] : [path]
-    return { ...value, selection: { ...value.selection, paths, diffSide: side, detailPath: null } }
+    const paths = already ? value.selection.paths.filter(item => item !== path) : [...value.selection.paths, path]
+    return { ...value, selection: { ...value.selection, paths } }
   })
-  await showSelection($)
+}
+
+export async function clearSelection($: EngineInterface): Promise<void> {
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, paths: [] } }))
+}
+
+/**
+ * Lift or restore the diff area's height cap.
+ *
+ * Capped, the diff is clipped by its Box while the whole patch still reaches
+ * the host's renderer — so colouring and gutters survive the clip, and the
+ * commit box below it stays inside the window.
+ */
+export async function toggleDiffExpanded($: EngineInterface): Promise<void> {
+  await patchUi($, value => ({ ...value, diffExpanded: !value.diffExpanded }))
 }
 
 export async function openDiff($: EngineInterface, source: DiffSource): Promise<void> {
@@ -219,6 +248,164 @@ export async function showStage($: EngineInterface, path: string, stage: number 
 
 export async function setCommitMessage($: EngineInterface, message: string): Promise<void> {
   await patchDraft($, value => ({ ...value, commitMessage: message }))
+}
+
+/* ------------------------------------------------- commit message drafting */
+
+/**
+ * The call in flight, so a second press cancels it.
+ *
+ * A module variable, not state: it holds no value a drawing reads, and the
+ * engine's own documentation shows this shape for a Cancel that reaches a call
+ * an earlier press started. A reload drops it, which cuts the call — the draft
+ * simply does not arrive.
+ */
+let drafting: AbortController | null = null
+
+/** How many patches one draft reads before the rest are named without one. */
+const MAX_DRAFT_FILES = 40
+
+export function cancelGenerate(): void {
+  drafting?.abort()
+}
+
+function draftSources(entry: StatusEntry): DiffSource[] {
+  const path = entry.path
+  if (entry.conflict !== undefined) return [{ kind: 'conflicted', path }]
+  if (entry.isUntracked) return [{ kind: 'untracked', path }]
+  const sources: DiffSource[] = []
+  if (entry.staged !== undefined) sources.push({ kind: 'staged', path })
+  if (entry.unstaged !== undefined) sources.push({ kind: 'unstaged', path })
+  return sources
+}
+
+/**
+ * Write a commit-message draft with one model call.
+ *
+ * Scope is what the person ticked; with nothing ticked it is every change in
+ * the working tree, staged and unstaged alike. All patches are read before the
+ * call, so the draft describes one consistent moment of the repository.
+ *
+ * This is the only place the mod calls a model, and it writes nothing but text
+ * into the message field: no staging, no commit, no working-tree change. The
+ * person reads the draft and presses Commit themselves, under the same guard
+ * as a message they typed.
+ */
+export async function generateCommitMessage($: EngineInterface): Promise<void> {
+  const settings = await getPrefs($)
+  const lang = settings.language === 'zh' ? 'zh' : 'en'
+  const say = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate(lang, key, params)
+  const label = say('gen')
+  const report = async (ok: boolean, detail: string): Promise<void> => {
+    await patchActivity($, value => ({ ...value, generating: false, result: { ok, label, detail, at: Date.now() } }))
+  }
+
+  const activity = await getActivity($)
+  if (activity.generating) return
+  if (activity.running !== null) {
+    await report(false, say('genBusy'))
+    return
+  }
+
+  const current = await getSnapshot($)
+  const state = await getUi($)
+  if (current.repo === null) return
+  const all = current.status?.entries ?? []
+  const ticked = state.selection.paths
+  const scoped = ticked.length === 0 ? all : all.filter(entry => ticked.includes(entry.path))
+  if (scoped.length === 0) {
+    await report(false, say('genNothing'))
+    return
+  }
+
+  const model =
+    settings.commitModel === 'session'
+      ? await $.session.model()
+      : settings.commitModel === 'custom'
+        ? settings.commitModelId.trim()
+        : settings.commitModel
+  if (model === '') {
+    await report(false, say('genNoModel'))
+    return
+  }
+
+  await patchActivity($, value => ({ ...value, generating: true, result: null }))
+  const stop = new AbortController()
+  drafting = stop
+  try {
+    const git = new Git(execAdapter($), current.repo.worktreeRoot)
+    const subjects = ((await git.tryRead(['log', '-n', String(MAX_SUBJECT_SAMPLES), '--format=%s'])) ?? '')
+      .split('\n')
+      .filter(line => line !== '')
+
+    const files: ContextFile[] = []
+    const alsoChanged: string[] = []
+    let reads = 0
+    for (const entry of scoped) {
+      for (const source of draftSources(entry)) {
+        if (reads >= MAX_DRAFT_FILES) {
+          alsoChanged.push(entry.path)
+          continue
+        }
+        reads += 1
+        const diff = await loadFileDiff(git, fsAdapter($), current.repo, source)
+        if (diff.patch === '') {
+          alsoChanged.push(entry.path)
+          continue
+        }
+        files.push({ path: entry.path, label: source.kind, patch: diff.patch })
+      }
+    }
+    if (files.length === 0) {
+      await report(false, say('genNothing'))
+      return
+    }
+
+    const ask = buildCommitPrompt({
+      files,
+      subjects,
+      language: lang,
+      alsoChanged: [...new Set(alsoChanged)],
+      branch: current.status?.head.kind === 'detached' ? null : (current.status?.head.branch ?? null),
+      status: scoped
+        .map(entry => {
+          const letters = `${entry.staged?.code ?? ' '}${entry.unstaged?.code ?? (entry.isUntracked ? '?' : ' ')}`
+          return `  ${letters} ${entry.origPath ? `${entry.origPath} -> ${entry.path}` : entry.path}`
+        })
+        .join('\n'),
+    })
+    const reply = await $.model.complete(
+      { model, system: ask.system, prompt: ask.prompt, maxTokens: 2048, timeoutMs: 60_000 },
+      { signal: stop.signal },
+    )
+    if (!reply.isAnswered) {
+      const detail =
+        reply.reason === 'aborted'
+          ? say('genCancelled')
+          : reply.reason === 'empty-reply'
+            ? say('genEmpty')
+            : say('genApiError', { status: reply.status ?? 'error' })
+      await report(false, detail)
+      return
+    }
+    const message = cleanCommitMessage(reply.text)
+    if (message === '') {
+      await report(false, say('genEmpty'))
+      return
+    }
+    await patchDraft($, value => ({ ...value, commitMessage: message }))
+    const notes = [
+      ask.masked > 0 ? say('genMasked', { n: ask.masked }) : null,
+      ask.isTruncated ? say('genCut') : null,
+    ].filter((note): note is string => note !== null)
+    const detail = say('genDone', { n: scoped.length, model: reply.model ?? model })
+    await report(true, notes.length === 0 ? detail : `${detail} — ${notes.join('; ')}`)
+  } catch (error) {
+    await report(false, say('genFailed', { reason: error instanceof Error ? error.message : String(error) }))
+  } finally {
+    if (drafting === stop) drafting = null
+    await patchActivity($, value => (value.generating ? { ...value, generating: false } : value))
+  }
 }
 
 export async function stageSelected($: EngineInterface): Promise<void> {
@@ -603,7 +790,11 @@ export async function advance($: EngineInterface, action: 'continue' | 'skip' | 
   )
 }
 
-export async function setPref($: EngineInterface, key: 'repoHooks' | 'autoRefresh' | 'autoFetch' | 'openOnStart' | 'pageSize', value: string | boolean | number): Promise<void> {
+export async function setPref(
+  $: EngineInterface,
+  key: 'language' | 'repoHooks' | 'autoRefresh' | 'autoFetch' | 'openOnStart' | 'pageSize' | 'commitModel' | 'commitModelId',
+  value: string | boolean | number,
+): Promise<void> {
   await patchPrefs($, current => ({ ...current, [key]: value }))
   const settings = await getPrefs($)
   await $.store.set('desktop-git.prefs.v1', settings)

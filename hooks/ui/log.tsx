@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Ctx, El } from './ctx.ts'
-import { isWide, relativeTime, shortOid } from './ctx.ts'
+import { fieldWidth, isWide, relativeTime, shortOid, t } from './ctx.ts'
 import { Empty, Figure, Icon, Panel, RowSurface, Section } from './kit.tsx'
 import { INK } from './icons.ts'
 import { changeLogScope, checkoutDetached, copyText, moreLog, openDialog, selectCommit, selectCommitParent, selectDetailPath, setFilter } from '../actions.ts'
@@ -33,7 +33,7 @@ function refChips(ctx: Ctx, oid: string): El[] {
 function commitRow(ctx: Ctx, $: EngineInterface, commit: CommitInfo, svg: { source: string; width: number; height: number }, alt: string): El {
   const { Box, Button, Text, Svg } = ctx.el
   const selected = ctx.ui.selection.commitOid === commit.oid
-  const wide = ctx.columns >= 78
+  const wide = ctx.columns >= 64
   return (
     <Box
       key={commit.oid}
@@ -80,18 +80,18 @@ function scopeSwitch(ctx: Ctx, $: EngineInterface, kind: string): El {
   }
   return (
     <Box flexDirection="row" backgroundColor={INK.field} flexShrink={0}>
-      {choice('head', 'Current branch')}
-      {choice('all', 'All refs')}
+      {choice('head', t(ctx, 'scopeHead'))}
+      {choice('all', t(ctx, 'scopeAll'))}
     </Box>
   )
 }
 
-function searchField(ctx: Ctx, $: EngineInterface, key: 'log' | 'author', placeholder: string): El {
+function searchField(ctx: Ctx, $: EngineInterface, key: 'log' | 'author', placeholder: string, reserved: number): El {
   const { Box, Input } = ctx.el
   return (
     <Box flexDirection="row" alignItems="center" columnGap="xs" flexGrow={1}>
       {Icon(ctx.el, key === 'log' ? 'search' : 'user', INK.muted, 13)}
-      <Box flexGrow={1}>
+      <Box flexGrow={1} flexShrink={1} width={fieldWidth(ctx, reserved)}>
         <Input
           key={key === 'log' ? 'log-search' : 'log-author'}
           value={key === 'log' ? ctx.ui.filters.log : ctx.ui.filters.author}
@@ -109,7 +109,7 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
   if (oid === null) return null
   const { Box, Text, Button, Code } = ctx.el
   const detail = ctx.detail
-  if (detail.isLoading && detail.commit === null) return <Figure el={ctx.el} key="cd-load" icon="refresh" text="loading commit" />
+  if (detail.isLoading && detail.commit === null) return <Figure el={ctx.el} key="cd-load" icon="refresh" text={t(ctx, 'loadingCommit')} />
   if (detail.error !== null) return <Text color="error" size="caption" wrap="wrap">{detail.error}</Text>
   const commit = detail.commit
   if (commit === null) return null
@@ -122,7 +122,7 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
         {Icon(ctx.el, isMerge ? 'merge' : 'commit', INK.accent, 14)}
         <Text mono weight="semibold" size="caption">{shortOid(commit.oid)}</Text>
         <Button key="cd-copy" plain onPress={() => copyText($, commit.oid, 'desktop')}>
-          <Text color="subtle" size="caption">Copy hash</Text>
+          <Text color="subtle" size="caption">{t(ctx, 'copyHash')}</Text>
         </Button>
         <Box flexGrow={1} />
         <Text color="subtle" size="caption">{new Date(commit.authorTime * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC</Text>
@@ -135,16 +135,16 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
       <Text color="subtle" size="caption">{commit.authorName} &lt;{commit.authorEmail}&gt;</Text>
 
       <Box flexDirection="row" columnGap="sm" flexWrap="wrap">
-        <Button key="cd-branch" label="New branch…" variant="primary" onPress={() => openDialog($, { kind: 'newBranch', startPoint: commit.oid, switchTo: true })} />
-        <Button key="cd-tag" label="Tag…" onPress={() => openDialog($, { kind: 'newTag', target: commit.oid })} />
-        <Button key="cd-pick" label="Cherry-pick…" onPress={() => openDialog($, { kind: 'cherryPick', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
-        <Button key="cd-revert" label="Revert…" onPress={() => openDialog($, { kind: 'revert', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
-        <Button key="cd-detach" label="Checkout detached" onPress={() => checkoutDetached($, commit.oid)} />
+        <Button key="cd-branch" label={t(ctx, 'cdNewBranch')} variant="primary" onPress={() => openDialog($, { kind: 'newBranch', startPoint: commit.oid, switchTo: true })} />
+        <Button key="cd-tag" label={t(ctx, 'cdTag')} onPress={() => openDialog($, { kind: 'newTag', target: commit.oid })} />
+        <Button key="cd-pick" label={t(ctx, 'cdCherryPick')} onPress={() => openDialog($, { kind: 'cherryPick', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
+        <Button key="cd-revert" label={t(ctx, 'cdRevert')} onPress={() => openDialog($, { kind: 'revert', oids: [commit.oid], mainline: isMerge ? 1 : null })} />
+        <Button key="cd-detach" label={t(ctx, 'cdDetach')} onPress={() => checkoutDetached($, commit.oid)} />
       </Box>
 
       {commit.parents.length > 0 && (
         <Box flexDirection="row" columnGap="xs" alignItems="center" flexWrap="wrap">
-          <Text color="subtle" size="caption">{isMerge ? 'Diff against parent' : 'Parent'}</Text>
+          <Text color="subtle" size="caption">{isMerge ? t(ctx, 'diffAgainstParent') : t(ctx, 'parent')}</Text>
           {commit.parents.map((parent, index) => {
             const active = isMerge && parentIndex === index
             return (
@@ -161,9 +161,9 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
           })}
         </Box>
       )}
-      {commit.parents.length === 0 && <Text color="subtle" size="caption">Root commit</Text>}
+      {commit.parents.length === 0 && <Text color="subtle" size="caption">{t(ctx, 'rootCommit')}</Text>}
 
-      <Section el={ctx.el} key="cd-files-h" title="Files" icon="file" count={commit.files.length} />
+      <Section el={ctx.el} key="cd-files-h" title={t(ctx, 'files')} icon="file" count={commit.files.length} />
       <Box flexDirection="column">
         {commit.files.slice(0, 120).map(file => {
           const active = ctx.ui.selection.detailPath === file.path
@@ -177,18 +177,18 @@ function commitDetail(ctx: Ctx, $: EngineInterface): El | null {
             </RowSurface>
           )
         })}
-        {commit.files.length > 120 && <Text color="subtle" size="caption">+{commit.files.length - 120} more</Text>}
-        {commit.isTruncated && <Text color="warning" size="caption">file list truncated</Text>}
+        {commit.files.length > 120 && <Text color="subtle" size="caption">{t(ctx, 'moreCount', { n: commit.files.length - 120 })}</Text>}
+        {commit.isTruncated && <Text color="warning" size="caption">{t(ctx, 'fileListTruncated')}</Text>}
       </Box>
 
       {detail.diff && (
         <Box flexDirection="column" rowGap="xs">
           <Text mono size="caption" weight="medium" wrap="truncate-middle">{detail.diff.path}</Text>
           {detail.diff.isBinary
-            ? <Figure el={ctx.el} key="cd-bin" icon="file" text="Binary file — no text diff" tone={INK.changed} />
+            ? <Figure el={ctx.el} key="cd-bin" icon="file" text={t(ctx, 'binaryFile')} tone={INK.changed} />
             : detail.diff.patch.length === 0
-              ? <Text color="subtle" size="caption">No textual change.</Text>
-              : <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="truncate-end" />}
+              ? <Text color="subtle" size="caption">{t(ctx, 'noTextualChange')}</Text>
+              : <Code source={detail.diff.patch} format="diff" path={detail.diff.path} wrap="wrap" />}
         </Box>
       )}
     </Panel>
@@ -204,8 +204,8 @@ export function logView(ctx: Ctx, $: EngineInterface): El {
         el={ctx.el}
         key="log-empty"
         icon="commit"
-        title="History not loaded yet."
-        action={<Button key="log-load" label="Load history" variant="primary" onPress={() => moreLog($)} />}
+        title={t(ctx, 'historyNotLoaded')}
+        action={<Button key="log-load" label={t(ctx, 'loadHistory')} variant="primary" onPress={() => moreLog($)} />}
       />
     )
   }
@@ -221,16 +221,16 @@ export function logView(ctx: Ctx, $: EngineInterface): El {
     <Box flexDirection="column" rowGap="sm">
       <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
         {scopeSwitch(ctx, $, page.scope.kind)}
-        {page.isShallow && <Figure el={ctx.el} key="lg-shallow" icon="alert" text="shallow — history is cut" tone={INK.changed} />}
+        {page.isShallow && <Figure el={ctx.el} key="lg-shallow" icon="alert" text={t(ctx, 'shallowCut')} tone={INK.changed} />}
       </Box>
 
       <Box flexDirection={isWide(ctx) ? 'row' : 'column'} columnGap="sm" rowGap="xs">
-        {searchField(ctx, $, 'log', 'Search message or hash')}
-        {isWide(ctx) ? searchField(ctx, $, 'author', 'Author') : null}
+        {searchField(ctx, $, 'log', t(ctx, 'searchMessage'), isWide(ctx) ? Math.ceil(ctx.columns / 2) + 4 : 6)}
+        {isWide(ctx) ? searchField(ctx, $, 'author', t(ctx, 'author'), Math.ceil(ctx.columns / 2) + 4) : null}
       </Box>
 
       {commits.length === 0
-        ? <Empty el={ctx.el} key="lg-none" icon="search" title="No commit matches this range." />
+        ? <Empty el={ctx.el} key="lg-none" icon="search" title={t(ctx, 'noCommitMatch')} />
         : (
             <Box flexDirection="column">
               {shown.map((commit, index) => commitRow(ctx, $, commit, graphRowSvg(drawing, index), graphAlt(layout, index, commit.subject)))}
@@ -239,10 +239,12 @@ export function logView(ctx: Ctx, $: EngineInterface): El {
 
       <Box flexDirection="row" columnGap="sm" alignItems="center">
         <Text color="subtle" size="caption" tabular>
-          {commits.length} loaded{page.isEnd ? ' · end of range' : ''}{commits.length > shown.length ? ` · first ${shown.length} drawn` : ''}
+          {t(ctx, 'loadedCount', { n: commits.length })}
+          {page.isEnd ? ` · ${t(ctx, 'endOfRange')}` : ''}
+          {commits.length > shown.length ? ` · ${t(ctx, 'firstDrawn', { n: shown.length })}` : ''}
         </Text>
         <Box flexGrow={1} />
-        {!page.isEnd && <Button key="log-more" label="Load more" onPress={() => moreLog($)} />}
+        {!page.isEnd && <Button key="log-more" label={t(ctx, 'loadMore')} onPress={() => moreLog($)} />}
       </Box>
 
       {commitDetail(ctx, $)}

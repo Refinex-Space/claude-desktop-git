@@ -2,7 +2,7 @@
 
 An IDE-grade Git source control panel for Claude Desktop, powered by the Claude Code Mods API.
 
-`desktop-git` adds a **Git** pane beside the chat in Claude Desktop's Code tab: changes and diffs, branches and tags, a real commit graph, stash, worktrees and sync — all driven by local `git` through the official Mods API. No model calls, no quota, no external service, and no GitHub API: browsing and operating a repository are deterministic local programs.
+`desktop-git` adds a **Git** pane beside the chat in Claude Desktop's Code tab: changes and diffs, branches and tags, a real commit graph, stash, worktrees and sync — all driven by local `git` through the official Mods API. Browsing and operating a repository are deterministic local programs: no quota, no external service, no GitHub API. The one model call is **Generate**, a commit-message draft you press for; it writes text into the message field and nothing else.
 
 ```
 /plugin install desktop-git --marketplace Refinex-Space/claude-desktop-git
@@ -36,7 +36,9 @@ Then `/reload-plugins` in a running session, or restart the app.
 
 ## The pane
 
-**Changes** — staged and unstaged lists kept apart, so one file can appear on both sides. Press a path to select it and read its diff; Stage, Unstage and Discard sit beside that file’s name. Each list heading carries one bulk action scoped to the paths it currently shows, with the count in its label. The diff renders through the host's own code element with `format="diff"`. Untracked files show their full text as an addition; conflicted files offer Working / Base / Ours / Theirs. The commit box takes a message you write, shows whether repository hooks will run, and keeps your message when a commit fails.
+**Changes** — staged and unstaged lists kept apart, so one file can appear on both sides. Each row has a checkbox: tick the paths you want and Stage or Unstage acts on exactly that set, across sections. Press a path's name to read its diff — ticking and viewing are separate, as in an IDE. Stage, Unstage and Discard also sit beside the open file's name, and each list heading carries one bulk action scoped to the paths it currently shows, with the count in its label. The diff renders through the host's own code element with `format="diff"`, wrapped rather than cut, in a height-capped area so a long patch never pushes the commit box out of the window; one press shows all of it. Untracked files show their full text as an addition; conflicted files offer Working / Base / Ours / Theirs. The commit box sits at the bottom of the pane, takes a message you write, shows whether repository hooks will run, and keeps your message when a commit fails.
+
+**Generate** — one press writes a commit-message draft into that field, from the ticked paths or, with nothing ticked, from every change in the working tree. It reads the branch, the status and your recent commit subjects, so the draft follows your repository's own convention and falls back to Conventional Commits. Credential-shaped values are masked before anything is sent, the context is budgeted, and the model is yours to choose in Settings. It writes text and nothing else: no staging, no commit, no working-tree change — you read the draft and press Commit yourself.
 
 **Branches** — local, remote and tag groups with search and collapse, ahead/behind, upstream and gone-upstream markers, and which worktree holds a branch. Create, switch, track, rename, delete, set upstream, compare, merge, rebase.
 
@@ -62,6 +64,7 @@ The panel is built so that a click can only do what you saw.
 - Credentials in remote URLs are masked before anything is drawn, including a token used as the username.
 - Nothing runs `add -A`, `reset --hard`, `clean`, `push --force`, `branch -D`, or an automatic stash, pop or conflict resolution. Discard, delete and push ask first and say what will be lost.
 - Automatic fetch is **off** by default. Nothing prunes, and nothing pushes on its own.
+- The only model call in the mod is the one you press Generate for. It is tool-less, bounded (24 KB of context, 60 s), cancellable, and its reply lands in the message field — never in Git. Credential-shaped values in a patch are masked before the request leaves, and the panel says how many.
 
 ### Repository hooks
 
@@ -73,15 +76,18 @@ Set in the mod's settings, or in the pane's Settings dialog:
 
 | Key | Default | Meaning |
 |---|---|---|
+| `language` | `en` | Interface language: `en` or `zh`. Git output, hashes, paths and commit messages are never translated |
 | `repoHooks` | `repo` | `repo` runs the repository's own hooks on user-initiated writes; `host` keeps the host's hooks-off policy |
 | `autoRefresh` | `turn` | Refresh when a turn ends (`turn`), also on file tools (`tool`), or only on demand (`off`) |
 | `autoFetch` | `false` | Background fetch of the current remote, rate-limited to once per 5 minutes, never pruning |
 | `pageSize` | `120` | Commits per page in the History view |
 | `openOnStart` | `false` | Open the pane when a Desktop session starts |
+| `commitModel` | `session` | Which model writes a Generate draft: `session` follows this session's model, or `haiku`, `sonnet`, `opus`, `custom` |
+| `commitModelId` | `""` | A full model id or alias, used when `commitModel` is `custom` |
 
 ## Verification status
 
-Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (59 unit tests), and the mod's hooks and drawing under the **real engine** (33 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, and a commit with a real `pre-commit` hook.
+Every feature is labelled with how it was verified in [docs/verification.md](docs/verification.md). In short: the Git domain is tested against **real repositories** (58 integration tests), the pure logic against fixed inputs (77 unit tests), and the mod's hooks and drawing under the **real engine** (49 tests via `claude plugin test`). The mod has been **loaded and drawn in a live Claude Desktop session**, with its change counts cross-checked against `git status`, and **installed from this repository** through the marketplace. What still needs a person at the pane: the graph and diff rendering, the other tabs, theme and width, a commit with a real `pre-commit` hook, and a Generate draft against the live API.
 
 ## Development
 

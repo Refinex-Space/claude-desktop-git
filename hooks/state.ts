@@ -7,13 +7,14 @@ import type { GitActivity, GitDetail, GitDraft, GitPrefs, GitSnapshot, GitUiStat
  * so a hot reload keeps the panel's place. Each atom carries a shape tag: a
  * value an earlier version stored under another tag reads as the initial.
  *
- * `dg-2`: the selection stopped being a set of ticked paths and became one
- * path. A reload that kept a `dg-1` selection would let a write act on paths
- * the new interface does not show, so the old value is declined rather than
- * reinterpreted. Settings survive it: `session.start` reads them from `$.store`.
+ * `dg-4`: `selection.paths` is the ticked set and `detailPath` is the file being
+ * viewed — two different things, as in an IDE — and preferences gained the
+ * model a commit-message draft is written with. A value stored under an
+ * earlier tag meant something else, so it is declined rather than reinterpreted.
+ * Settings survive it: `session.start` reads them from `$.store`.
  */
 
-export const SHAPE = 'dg-2'
+export const SHAPE = 'dg-4'
 
 export const emptySnapshot: GitSnapshot = {
   generation: 0,
@@ -50,6 +51,7 @@ export const emptyUi: GitUiState = {
   logLimit: 0,
   showUntracked: true,
   isDense: false,
+  diffExpanded: false,
   dialog: null,
 }
 
@@ -64,14 +66,17 @@ export const emptyDetail: GitDetail = {
   compare: null,
 }
 
-export const emptyActivity: GitActivity = { running: null, result: null, isSessionBusy: false }
+export const emptyActivity: GitActivity = { running: null, result: null, isSessionBusy: false, generating: false }
 
 export const defaultPrefs: GitPrefs = {
+  language: 'en',
   repoHooks: 'repo',
   autoRefresh: 'turn',
   autoFetch: false,
   pageSize: 120,
   openOnStart: false,
+  commitModel: 'session',
+  commitModelId: '',
 }
 
 export const emptyDraft: GitDraft = { commitMessage: '', fields: {}, flags: {} }

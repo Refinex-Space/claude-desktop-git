@@ -32,6 +32,27 @@ export function Rule(el: El2, key = 'rule'): El {
 }
 
 /**
+ * A checkbox, as one `Text` glyph.
+ *
+ * A `Button` takes only strings and `Text` as children — the engine refuses
+ * any other element inside one — so a tick drawn as a `Box` or an `Svg` would
+ * either be refused outright or swallow the press. A glyph is a `Text`, so it
+ * can sit inside the row's checkbox Button and be pressed like its label.
+ *
+ * A ballot glyph rather than a bordered Box for the same reason, and because
+ * `Box` sizes count in character cells: a border spends a cell on every side,
+ * leaving a one-cell box nothing to draw in.
+ */
+export function CheckBox(el: El2, isChecked: boolean): El {
+  const { Text } = el
+  return (
+    <Text size="caption" mono color={isChecked ? INK.accent : INK.muted} weight={isChecked ? 'bold' : 'regular'}>
+      {isChecked ? '☑' : '☐'}
+    </Text>
+  )
+}
+
+/**
  * A group heading: icon, name, count, and one action on the right.
  *
  * The count is part of the heading rather than a separate line, and the action
@@ -48,7 +69,7 @@ export function Section(props: {
 }): El {
   const { Box, Text } = props.el
   return (
-    <Box key={props.key} flexDirection="row" alignItems="center" columnGap="xs" paddingY="xs">
+    <Box key={props.key} flexDirection="row" alignItems="center" columnGap="xs" paddingX="xs" paddingY="xs">
       {props.icon ? Icon(props.el, props.icon, props.tone ?? INK.muted, 13) : null}
       <Text size="caption" weight="semibold" color={props.tone ?? 'subtle'}>{props.title}</Text>
       {props.count !== undefined && <Text size="caption" color="subtle" tabular>{props.count}</Text>}

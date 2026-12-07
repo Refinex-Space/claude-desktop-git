@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { Shaped } from 'claude-code'
+import type { Shaped, ModelCompleteResult } from 'claude-code'
 import type { ExecResult } from '../src/git/types.ts'
 import type { GitUiState } from '../types/index.js'
 
@@ -117,11 +117,31 @@ const LOG =
     'topic work',
   ].join(NUL) + NUL
 
-type Options = { status?: string; isRepo?: boolean; commitFails?: string; sessionStatus?: 'busy' | 'waiting' | 'idle'; remoteUrl?: string }
+type Options = {
+  status?: string
+  isRepo?: boolean
+  commitFails?: string
+  sessionStatus?: 'busy' | 'waiting' | 'idle'
+  remoteUrl?: string
+  /** What the model answers a draft request with; `modelFails` refuses instead. */
+  modelReply?: string
+  modelFails?: boolean
+  diffText?: string
+}
+
+/**
+ * A token-shaped fixture, assembled rather than written out: it is repeated
+ * letters, not a credential, and a public repository should carry no whole
+ * string a secret scanner would report.
+ */
+const FAKE_PAT = 'ghp_' + 'x'.repeat(36)
+
+const PATCH = 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n'
 
 function engine(on: Parameters<TestBody>[1], options: Options = {}) {
   const live = { status: options.status ?? STATUS_DIRTY }
   const calls: string[][] = []
+  const asks: { model: string; prompt: string; system?: string }[] = []
 
   on('process.run', (_$, e) => {
     const argv = [...e.argv]
@@ -147,10 +167,11 @@ function engine(on: Parameters<TestBody>[1], options: Options = {}) {
     }
     if (has('worktree', 'list')) return ok(['worktree ' + ROOT, 'HEAD 1111111111111111111111111111111111111111', 'branch refs/heads/main', ''].join(NUL) + NUL)
     if (has('stash', 'list')) return ok('')
+    if (has('log', '--format=%s')) return ok('feat: earlier work\nfix: a repair\n')
     if (has('log')) return ok(LOG)
     if (has('rev-parse', '--verify')) return ok('1111111111111111111111111111111111111111\n')
     if (has('diff', '--cached', '--name-only')) return ok('README.md' + NUL)
-    if (has('diff')) return ok('diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n')
+    if (has('diff')) return ok(options.diffText ?? PATCH)
     if (has('commit')) {
       return options.commitFails ? fail(options.commitFails, 1) : ok('[main 9999999] message\n')
     }
@@ -159,6 +180,20 @@ function engine(on: Parameters<TestBody>[1], options: Options = {}) {
   })
 
   on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('model.complete', (_$, e) => {
+    asks.push({ model: e.model, prompt: e.prompt, system: e.system })
+    const usage = { input_tokens: 10, output_tokens: 8, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const result: ModelCompleteResult = options.modelFails === true
+      ? { isAnswered: false, reason: 'api-error', status: 429, error: 'rate_limit', usage }
+      : {
+          isAnswered: true,
+          text: options.modelReply ?? 'feat: describe the change',
+          usage,
+          model: e.model,
+        }
+    return { value: result }
+  })
   on('session.info', () => ({ value: { transcriptPath: '/tmp/t.jsonl', state: { status: options.sessionStatus ?? 'idle' } } }))
   on('session.cwd', () => ({ value: ROOT }))
   on('command.register', () => ({ value: { command: 'git' } }))
@@ -171,10 +206,12 @@ function engine(on: Parameters<TestBody>[1], options: Options = {}) {
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', () => ({ result: {} }))
   on('session.state', (_$, e) => e)
+  on('store.set', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
   on('ui.close', () => ({ value: undefined }))
   on('session.end', () => ({ sessionId: 'test-session' }))
 
-  return { calls, live }
+  return { calls, live, asks }
 }
 
 test('the panel shows the repository, branch and change counts on desktop', async ($, on) => {
@@ -334,7 +371,7 @@ test('a value an earlier version stored is declined', async ($, on) => {
   await ui.unmount()
 })
 
-test('a multi-path selection stored by the checkbox build is declined, not reinterpreted', async ($, on) => {
+test('a selection stored under an earlier shape is declined, not reinterpreted', async ($, on) => {
   const { calls } = engine(on)
   const oldUi: GitUiState = {
     tab: 'changes',
@@ -354,6 +391,7 @@ test('a multi-path selection stored by the checkbox build is declined, not reint
     logLimit: 0,
     showUntracked: true,
     isDense: false,
+    diffExpanded: false,
     dialog: null,
   }
   const stale: Shaped<GitUiState> = { shape: 'dg-1', value: oldUi }
@@ -587,6 +625,7 @@ test('every setting shows the value in force, including the idle fetch', async (
     ['set-fetch', 'off'],
     ['set-open', 'off'],
     ['set-page', '120'],
+    ['set-commit-model', 'session'],
   ] as const) {
     const picker = await ui.find({ key })
     expect(picker?.type).toBe('Select')
@@ -622,6 +661,109 @@ test('a long path keeps both its ends instead of losing its directory', async ($
   await ui.unmount()
 })
 
+test('the commit box is the last thing drawn, at the bottom of the window', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const tree = await ui.drawn()
+  const keys: string[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (node === null || typeof node !== 'object') return
+    const entry = node as { props?: Record<string, unknown>; children?: unknown }
+    if (typeof entry.props?.key === 'string') keys.push(entry.props.key)
+    walk(entry.children)
+  }
+  walk(tree)
+  expect(keys[keys.length - 1]).toBe('hooks-state')
+  expect(keys).toContain('commit-box')
+
+  const root = (Array.isArray(tree) ? tree[0] : tree) as { props?: Record<string, unknown> }
+  expect(root.props?.minHeight).toBe(PANE.props.scroll.bodyRows)
+  await ui.unmount()
+})
+
+test('a search field is given a width, so its placeholder is not cut', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const widthOfBoxHolding = async (key: string): Promise<unknown> => {
+    let found: unknown
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk)
+      if (node === null || typeof node !== 'object') return
+      const entry = node as { type?: string; props?: Record<string, unknown>; children?: unknown }
+      const children = Array.isArray(entry.children) ? entry.children : []
+      const holds = children.some(child => (child as { props?: { key?: string } })?.props?.key === key)
+      if (entry.type === 'Box' && holds) found = entry.props?.width
+      walk(entry.children)
+    }
+    walk(await ui.drawn())
+    return found
+  }
+
+  await ui.press({ key: 'tab-branches' })
+  const branchWidth = await widthOfBoxHolding('branch-filter')
+  expect(typeof branchWidth).toBe('number')
+  expect(branchWidth as number).toBeGreaterThan(40)
+
+  await ui.press({ key: 'tab-log' })
+  const logWidth = await widthOfBoxHolding('log-search')
+  expect(typeof logWidth).toBe('number')
+  expect(logWidth as number).toBeGreaterThan(20)
+  await ui.unmount()
+})
+
+test('every settings row puts its picker in the same column', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'tb-settings' })
+  const widths: unknown[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (node === null || typeof node !== 'object') return
+    const entry = node as { type?: string; props?: Record<string, unknown>; children?: unknown }
+    const key = entry.props?.key
+    if (entry.type === 'Box' && typeof key === 'string' && key.startsWith('row-set-')) {
+      const first = (Array.isArray(entry.children) ? entry.children[0] : undefined) as { props?: Record<string, unknown> } | undefined
+      widths.push(first?.props?.width)
+    }
+    walk(entry.children)
+  }
+  walk(await ui.drawn())
+  expect(widths.length).toBe(7)
+  expect(new Set(widths).size).toBe(1)
+  expect(typeof widths[0]).toBe('number')
+  await ui.unmount()
+})
+
+test('the panel speaks English by default and Chinese when asked', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect((await ui.find({ type: 'Text', text: 'Changes' }))?.text).toBe('Changes')
+  await ui.press({ key: 'tb-settings' })
+  expect((await ui.find({ key: 'set-language' }))?.props.value).toBe('en')
+
+  await ui.select({ key: 'set-language', value: 'zh' })
+  expect((await ui.find({ key: 'set-language' }))?.props.value).toBe('zh')
+  await ui.press({ key: 'dlg-cancel' })
+
+  expect((await ui.find({ type: 'Text', text: '更改' }))?.text).toBe('更改')
+  expect(await ui.find({ type: 'Text', text: 'Changes' })).toBeUndefined()
+  // The address of a control never changes with the language.
+  expect(await ui.find({ key: 'tab-changes' })).toBeDefined()
+  await ui.press({ key: 'tab-changes' })
+  expect(await ui.find({ key: 'bulk-unstaged-Untracked' })).toBeDefined()
+  expect(await ui.find({ key: 'unstaged:src/app.ts' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('no row asks for a height in pixels the host counts in cells', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
@@ -630,20 +772,209 @@ test('no row asks for a height in pixels the host counts in cells', async ($, on
   for (const tab of ['tab-changes', 'tab-branches', 'tab-log', 'tab-stash', 'tab-worktrees']) {
     await ui.press({ key: tab })
     const tree = await ui.drawn()
-    const walk = (node: unknown): void => {
-      if (Array.isArray(node)) return node.forEach(walk)
+    // The root may claim the whole window — that is what puts a footer at the
+    // bottom. The diff frame may claim what is left of it — that is what keeps
+    // the footer there. Every other Box sizes from its content.
+    const walk = (node: unknown, depth = 0): void => {
+      if (Array.isArray(node)) return node.forEach(child => walk(child, depth))
       if (node === null || typeof node !== 'object') return
       const entry = node as { type?: string; props?: Record<string, unknown>; children?: unknown }
       if (entry.type === 'Box' && entry.props) {
         for (const prop of ['height', 'minHeight'] as const) {
           const value = entry.props[prop]
-          if (typeof value === 'number') expect(value).toBeLessThan(4)
+          if (typeof value === 'number') {
+            if (depth === 0 && prop === 'minHeight' && value === PANE.props.scroll.bodyRows) continue
+            if (prop === 'height' && entry.props.key === 'diff-frame') continue
+            expect(value).toBeLessThan(4)
+          }
           if (typeof value === 'string') expect(value.endsWith('%')).toBe(true)
         }
       }
-      walk(entry.children)
+      walk(entry.children, depth + 1)
     }
     walk(tree)
   }
+  await ui.unmount()
+})
+
+/* ------------------------------------------------ the ticked set and the diff */
+
+test('a checkbox ticks a path without opening its diff', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect(await ui.find({ key: 'sel-stage' })).toBeUndefined()
+  await ui.press({ key: 'pick:unstaged:src/app.ts' })
+  expect(await ui.find({ key: 'sel-stage' })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: '1 selected' }))?.text).toBe('1 selected')
+  // Ticking is not viewing: no file is open, so no per-file action is drawn.
+  expect(await ui.find({ key: 'act-stage' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ticks span sections and stage exactly the ticked paths', async ($, on) => {
+  const { calls } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'pick:unstaged:src/app.ts' })
+  await ui.press({ key: 'pick:unstaged:notes.txt' })
+  expect((await ui.find({ type: 'Text', text: '2 selected' }))?.text).toBe('2 selected')
+  await ui.press({ key: 'sel-stage' })
+  const add = calls.find(argv => argv.includes('add'))
+  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts', 'notes.txt'])
+  expect(add?.includes('README.md')).toBe(false)
+  expect(add?.includes('-A')).toBe(false)
+  await ui.unmount()
+})
+
+test('ticking a second file leaves the diff on the first', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  expect(await ui.find({ key: 'act-stage' })).toBeDefined()
+  await ui.press({ key: 'pick:unstaged:notes.txt' })
+  expect(await ui.find({ key: 'act-stage' })).toBeDefined()
+  expect(await ui.find({ key: 'sel-stage' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('clearing the ticked set takes its bulk actions away', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'pick:unstaged:src/app.ts' })
+  await ui.press({ key: 'sel-clear' })
+  expect(await ui.find({ key: 'sel-stage' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the diff is height-capped so the commit box stays in the window', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  const frame = await ui.find({ key: 'diff-frame' })
+  expect(frame).toBeDefined()
+  expect(frame?.props.overflow).toBe('hidden')
+  const cap = frame?.props.height as number
+  expect(typeof cap).toBe('number')
+  expect(cap).toBeLessThan(PANE.props.scroll.bodyRows)
+  // The whole patch still reaches the renderer: only the drawing is clipped.
+  const code = await ui.find({ type: 'Code' })
+  expect(code?.props.source).toContain('+new line')
+
+  await ui.press({ key: 'diff-expand' })
+  expect((await ui.find({ key: 'diff-frame' }))?.props.height).toBeUndefined()
+  await ui.press({ key: 'diff-expand' })
+  expect(typeof (await ui.find({ key: 'diff-frame' }))?.props.height).toBe('number')
+  await ui.unmount()
+})
+
+/* ------------------------------------------------------ the message draft */
+
+test('Generate writes a draft into the message field and commits nothing', async ($, on) => {
+  const { calls, asks } = engine(on, { modelReply: '```\nfeat: read the panel\n\n- add the pane\n```' })
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'generate' })
+  expect(asks.length).toBe(1)
+  expect((await ui.find({ key: 'commit-message' }))?.props.value).toBe('feat: read the panel\n\n- add the pane')
+  expect(calls.some(argv => argv.includes('commit'))).toBe(false)
+  expect(calls.some(argv => argv.includes('add'))).toBe(false)
+  expect(calls.some(argv => argv.includes('restore'))).toBe(false)
+  await ui.unmount()
+})
+
+test('with nothing ticked the draft is written from every change', async ($, on) => {
+  const { asks } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'generate' })
+  const prompt = asks[0]?.prompt ?? ''
+  expect(prompt).toContain('src/app.ts')
+  expect(prompt).toContain('README.md')
+  expect(prompt).toContain('notes.txt')
+  expect(prompt).toContain('feat: earlier work')
+  await ui.unmount()
+})
+
+test('with paths ticked the draft is written from those alone', async ($, on) => {
+  const { asks } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'pick:unstaged:notes.txt' })
+  expect(JSON.stringify(await ui.find({ key: 'act-generate' }))).toContain('Generate (1)')
+  await ui.press({ key: 'generate' })
+  const prompt = asks[0]?.prompt ?? ''
+  expect(prompt).toContain('notes.txt')
+  expect(prompt).toContain('Changes to describe (1 file(s))')
+  expect(prompt.includes('--- src/app.ts')).toBe(false)
+  await ui.unmount()
+})
+
+test('a credential in a patch is masked before the request leaves', async ($, on) => {
+  const { asks } = engine(on, {
+    diffText: PATCH.replace('+new line', `+const key = "${FAKE_PAT}"`),
+  })
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'generate' })
+  const prompt = asks[0]?.prompt ?? ''
+  expect(prompt.includes(FAKE_PAT)).toBe(false)
+  expect(prompt).toContain('[redacted]')
+  expect((await ui.find({ type: 'Text', text: /masked before sending/ }))?.text).toContain('masked before sending')
+  await ui.unmount()
+})
+
+test('a refused model request keeps the message the person typed', async ($, on) => {
+  const { asks } = engine(on, { modelFails: true })
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.input({ key: 'commit-message', text: 'mine', kind: 'change' })
+  await ui.press({ key: 'generate' })
+  expect(asks.length).toBe(1)
+  expect((await ui.find({ key: 'commit-message' }))?.props.value).toBe('mine')
+  expect((await ui.find({ type: 'Text', text: /429/ }))?.text).toContain('429')
+  await ui.unmount()
+})
+
+test('the model in force is the one settings names', async ($, on) => {
+  const { asks } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'generate' })
+  expect(asks[0]?.model).toBe('claude-opus-5-5')
+
+  await ui.press({ key: 'tb-settings' })
+  await ui.select({ key: 'set-commit-model', value: 'custom' })
+  expect(await ui.find({ key: 'set-commit-model-id' })).toBeDefined()
+  await ui.input({ key: 'set-commit-model-id', text: 'claude-haiku-5-5', kind: 'change' })
+  await ui.press({ key: 'dlg-cancel' })
+
+  await ui.press({ key: 'generate' })
+  expect(asks[1]?.model).toBe('claude-haiku-5-5')
+  await ui.unmount()
+})
+
+test('a clean tree offers no draft to write', async ($, on) => {
+  const { asks } = engine(on, { status: STATUS_CLEAN })
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'generate' })
+  expect(asks.length).toBe(0)
+  expect((await ui.find({ type: 'Text', text: /Nothing to describe/ }))?.text).toContain('Nothing to describe')
   await ui.unmount()
 })

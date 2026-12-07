@@ -16,6 +16,7 @@ import {
   patchUi,
 } from './state.ts'
 import { PANE_ID, PANE_TITLE, cancelRefreshTimer, refresh, scheduleRefresh } from './controller.ts'
+import { translate } from './ui/strings.ts'
 import { autoFetchTick } from './actions.ts'
 import { paneView } from './ui/pane.tsx'
 import type { Ctx } from './ui/ctx.ts'
@@ -51,6 +52,7 @@ function coercePrefs(stored: unknown, options: Record<string, unknown>): GitPref
     return allowed.includes(raw as T) ? (raw as T) : fallback
   }
   return {
+    language: value.language === 'zh' || value.language === 'en' ? value.language : fromOptions('language', ['en', 'zh'] as const, defaultPrefs.language),
     repoHooks: value.repoHooks === 'host' || value.repoHooks === 'repo' ? value.repoHooks : fromOptions('repoHooks', ['repo', 'host'] as const, defaultPrefs.repoHooks),
     autoRefresh:
       value.autoRefresh === 'off' || value.autoRefresh === 'tool' || value.autoRefresh === 'turn'
@@ -59,6 +61,15 @@ function coercePrefs(stored: unknown, options: Record<string, unknown>): GitPref
     autoFetch: typeof value.autoFetch === 'boolean' ? value.autoFetch : options.autoFetch === true,
     pageSize: typeof value.pageSize === 'number' && value.pageSize >= 20 && value.pageSize <= 1000 ? value.pageSize : Number(options.pageSize) || defaultPrefs.pageSize,
     openOnStart: typeof value.openOnStart === 'boolean' ? value.openOnStart : options.openOnStart === true,
+    commitModel:
+      value.commitModel === 'session' ||
+      value.commitModel === 'haiku' ||
+      value.commitModel === 'sonnet' ||
+      value.commitModel === 'opus' ||
+      value.commitModel === 'custom'
+        ? value.commitModel
+        : fromOptions('commitModel', ['session', 'haiku', 'sonnet', 'opus', 'custom'] as const, defaultPrefs.commitModel),
+    commitModelId: typeof value.commitModelId === 'string' ? value.commitModelId : typeof options.commitModelId === 'string' ? options.commitModelId : '',
   }
 }
 
@@ -98,7 +109,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: COMMAND }, async ($, e) => {
     const surfaces = await $.session.surfaces()
     if (!surfaces.includes('desktop')) {
-      return { text: 'Claude Desktop Git draws its panel in Claude Desktop’s Code tab. This session has no Desktop surface.' }
+      return { text: translate((await getPrefs($)).language === 'zh' ? 'zh' : 'en', 'noDesktopSurface') }
     }
     const arg = (e.args ?? '').trim().toLowerCase()
     const tabs: GitTab[] = ['changes', 'branches', 'log', 'stash', 'worktrees']
@@ -106,7 +117,8 @@ export const register: Register = (on, options) => {
     if (tab) await patchUi($, value => ({ ...value, tab }))
     const opened = await $.ui.open({ id: PANE_ID, title: PANE_TITLE, focus: true })
     await refresh($, { withLog: tab === 'log' })
-    return { text: opened.isPlaced ? 'Git panel opened.' : `The Git panel could not be placed: ${opened.reason}` }
+    const lang = (await getPrefs($)).language === 'zh' ? 'zh' : 'en'
+    return { text: opened.isPlaced ? translate(lang, 'panelOpened') : translate(lang, 'panelNotPlaced', { reason: opened.reason ?? '' }) }
   })
 
   on('session.state', async ($, e, next) => {
@@ -147,10 +159,11 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
     if (e.surface !== 'desktop') {
       const { Box, Text } = $.ui.resolve(e)
+      const lang = (await getPrefs($)).language === 'zh' ? 'zh' : 'en'
       return (
         <Box flexDirection="column" paddingX={1}>
-          <Text>Claude Desktop Git is a Claude Desktop panel.</Text>
-          <Text dimColor size="caption">Open this session in Claude Desktop’s Code tab to use it.</Text>
+          <Text>{translate(lang, 'desktopOnly')}</Text>
+          <Text dimColor size="caption">{translate(lang, 'desktopOnlyHint')}</Text>
         </Box>
       )
     }
@@ -171,6 +184,8 @@ export const register: Register = (on, options) => {
     const ctx: Ctx = {
       el: elements,
       columns: Math.max(24, e.props.bodyColumns),
+      rows: Math.max(0, e.props.scroll?.bodyRows ?? 0),
+      lang: settings.language === 'zh' ? 'zh' : 'en',
       snapshot: current,
       ui: state,
       detail: detailState,
@@ -183,7 +198,7 @@ export const register: Register = (on, options) => {
       const { Box, Text, Button } = elements
       const counts = current.status?.counts
       const head = current.status?.head
-      const label = head === undefined ? 'Git' : head.kind === 'detached' ? `detached ${head.oid.slice(0, 7)}` : head.branch
+      const label = head === undefined ? 'Git' : head.kind === 'detached' ? `${translate(ctx.lang, 'detached')} ${head.oid.slice(0, 7)}` : head.branch
       const total = (counts?.staged ?? 0) + (counts?.unstaged ?? 0) + (counts?.untracked ?? 0)
       return (
         <Box flexDirection="column">

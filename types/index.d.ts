@@ -317,6 +317,8 @@ export type GitUiState = {
   logLimit: number
   showUntracked: boolean
   isDense: boolean
+  /** The diff area is height-capped until the person asks for all of it. */
+  diffExpanded: boolean
   dialog: GitDialog | null
 }
 
@@ -343,14 +345,31 @@ export type GitActivity = {
   running: string | null
   result: { ok: boolean; label: string; detail: string; at: number } | null
   isSessionBusy: boolean
+  /**
+   * A commit-message draft is being written. Not a Git operation: it reads the
+   * repository and writes text into the message field, nothing else.
+   */
+  generating: boolean
 }
 
+export type GitLanguage = 'en' | 'zh'
+
+/**
+ * Which model writes a commit-message draft. `session` follows whatever this
+ * session runs on; `custom` uses the id in `commitModelId`, so a model newer
+ * than this panel's own list is still reachable.
+ */
+export type GitCommitModel = 'session' | 'haiku' | 'sonnet' | 'opus' | 'custom'
+
 export type GitPrefs = {
+  language: GitLanguage
   repoHooks: 'repo' | 'host'
   autoRefresh: 'turn' | 'tool' | 'off'
   autoFetch: boolean
   pageSize: number
   openOnStart: boolean
+  commitModel: GitCommitModel
+  commitModelId: string
 }
 
 export type GitDraft = {

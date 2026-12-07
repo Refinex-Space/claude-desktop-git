@@ -55,6 +55,7 @@ export type IconName =
   | 'trash'
   | 'circle'
   | 'circle-check'
+  | 'sparkle'
 
 const PATHS: Record<IconName, string> = {
   branch: '<circle cx="4.5" cy="3.5" r="1.8"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="5.5" r="1.8"/><path d="M4.5 5.3v5.4"/><path d="M11.5 7.3c0 2.4-2 3.2-4.2 3.6"/>',
@@ -81,6 +82,7 @@ const PATHS: Record<IconName, string> = {
   trash: '<path d="M2.8 4.4h10.4"/><path d="M6 4.4V3.2a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.2"/><path d="M4.4 4.4 5 12.6a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8.2"/>',
   circle: '<circle cx="8" cy="8" r="4.4"/>',
   'circle-check': '<circle cx="8" cy="8" r="5.6"/><path d="m5.4 8.2 1.9 1.9 3.4-4"/>',
+  sparkle: '<path d="M7.4 2.8 8.7 6.1 12 7.4 8.7 8.7 7.4 12 6.1 8.7 2.8 7.4 6.1 6.1Z"/><path d="M12.2 10.4v2.6M10.9 11.7h2.6"/>',
 }
 
 /** One icon as a standalone SVG document. */
@@ -102,16 +104,4 @@ export const RULE_WIDTH = 4000
 export function hairline(color: string = INK.rule, thickness = 1): string {
   const middle = thickness / 2
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${RULE_WIDTH}" height="${thickness}"><line x1="0" y1="${middle}" x2="${RULE_WIDTH}" y2="${middle}" stroke="${color}" stroke-width="${thickness}"/></svg>`
-}
-
-/**
- * A checkbox, drawn rather than typed.
- *
- * `Svg` takes no press, so this sits inside the row's own pressable element;
- * the row is what a click reaches.
- */
-export function checkbox(isChecked: boolean, color: string = INK.muted, size = 14): string {
-  const box = `<rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.6" fill="${isChecked ? color : 'none'}" stroke="${color}" stroke-width="1.5"/>`
-  const tick = isChecked ? '<path d="m5.2 8.1 2 2 3.6-4.2" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>' : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="${size}" height="${size}">${box}${tick}</svg>`
 }

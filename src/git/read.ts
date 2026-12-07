@@ -38,8 +38,13 @@ import {
 /** Diff flags that keep a repository's own diff drivers and filters out. */
 const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--find-renames']
 
-/** A patch larger than this is cut, and the cut is shown. */
-export const MAX_PATCH_CHARS = 120_000
+/**
+ * A patch larger than this is cut between hunks, and the cut is shown.
+ *
+ * Under the host's own ceiling: one `Code` drawing takes 100,000 characters in
+ * all, so a patch above that would be refused rather than drawn.
+ */
+export const MAX_PATCH_CHARS = 90_000
 export const MAX_FILE_BYTES = 512_000
 
 export async function loadStatus(git: Git): Promise<StatusSnapshot> {
@@ -270,7 +275,12 @@ export async function loadFileDiff(git: Git, fs: FsAdapter, repo: RepoContext, s
   let hunks = first ? hunksOnly(first.body) : ''
   let isTruncated = false
   if (hunks.length > MAX_PATCH_CHARS) {
-    const cut = hunks.lastIndexOf('\n', MAX_PATCH_CHARS)
+    // Cut between hunks, never inside one: the host's diff renderer reads
+    // `@@ … @@` followed by its lines, and a hunk cut in half parses as no
+    // hunks at all — which drops the whole patch back to plain, uncoloured,
+    // unnumbered text.
+    const boundary = hunks.lastIndexOf('\n@@', MAX_PATCH_CHARS)
+    const cut = boundary > 0 ? boundary : hunks.lastIndexOf('\n', MAX_PATCH_CHARS)
     hunks = hunks.slice(0, cut === -1 ? MAX_PATCH_CHARS : cut)
     isTruncated = true
   }

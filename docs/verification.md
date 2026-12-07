@@ -75,19 +75,64 @@ The table below is against the build observed in Desktop (`33c73df`), **except t
 
 ### The stored selection, and one definition of the shape tag
 
-Changing what a selection *means* makes the value an older build stored unsafe to reuse: a reload that kept a multi-path selection would let `Stage` act on paths the new interface does not show. The atom's shape tag is the mechanism for exactly this — the engine's own doc says to bump it "when the code's idea of the value changed" — so it moved from `dg-1` to `dg-2`, and an old value reads as the initial instead of being reinterpreted. Settings survive it: `session.start` reads them from `$.store`.
+Changing what a selection *means* makes the value an older build stored unsafe to reuse: a reload that kept a multi-path selection would let `Stage` act on paths the new interface does not show. The atom's shape tag is the mechanism for exactly this — the engine's own doc says to bump it "when the code's idea of the value changed" — so it has moved `dg-1` → `dg-2` → `dg-3` → `dg-4`, and an old value reads as the initial instead of being reinterpreted. Settings survive it: `session.start` reads them from `$.store`.
 
 Bumping it exposed a duplication defect that had been harmless until then: `hooks/register.tsx` declared its own view atoms with the tag **hardcoded a second time**. The writing side moved to `dg-2` while the reading side still asked for `dg-1`, and the pane read nothing at all — 23 of 32 engine tests failed. The tag is now exported from `hooks/state.ts` and used by both sides, so they cannot disagree.
 
-Evidence: engine *a multi-path selection stored by the checkbox build is declined, not reinterpreted* — it serves a `dg-1` value holding two paths on the first read, then lets the engine answer, and asserts that no file is selected and that a later `Stage` takes only the path pressed.
+Evidence: engine *a selection stored under an earlier shape is declined, not reinterpreted* — it serves a `dg-1` value holding two paths on the first read, then lets the engine answer, and asserts that no file is open and that a later `Stage` takes only the path pressed.
 
-### One capability traded, deliberately
+### The checkbox claim, corrected
 
-The previous build let you tick checkboxes on several rows and stage that exact set. **A drawn checkbox cannot be pressed**: `Svg` takes no press, presses go on an enclosing element, and no mod shipped with the host puts an `Svg` inside a `Button`. A checkbox that does not respond is worse than none, so per-row checkboxes are gone.
+An earlier revision of this document said per-row checkboxes were impossible: "a drawn checkbox cannot be pressed". **That was wrong, and the checkboxes are back.** The reasoning conflated two different facts. `Svg` really does pass no press through — but a `Button`'s children may be strings and `Text`, and a `Text` glyph inside a Button takes the press like its label does. A checkbox drawn as `☐` / `☑` is a `Text`, so it works.
 
-What replaces it: pressing a row selects that path and draws its diff, with Stage / Unstage / Discard beside its name; each list heading carries one bulk action over **the paths that list currently shows**, with the count in its label, so `Stage 12` stages those 12 and nothing else. Narrowing the filter narrows the bulk action with it.
+What the engine actually refuses is a *non-text child*: `Button … holds strings and Text, not <Box>`, and it skips the whole render hook when it sees one. That is the real constraint, found by putting a `Box`-based checkbox inside a Button and watching 41 of 49 engine tests fail with that exact line. It also explains why `Action` puts its icon *beside* the Button rather than inside it.
 
-The cost, stated plainly: an arbitrary set spanning two sections (say one staged file and one untracked file) now takes two presses instead of one. Nothing about the safety envelope changed — both models bind the write to what was on screen and re-read Git before running.
+So the row now carries two independent presses — the checkbox ticks a path into the set, the name opens its diff — and `Stage N` / `Unstage N` act on exactly the ticked set, spanning sections. The counted per-section bulk actions stay as they were. Nothing about the safety envelope changed: both bind the write to what was on screen and re-read Git before running.
+
+Evidence: engine *a checkbox ticks a path without opening its diff*, *ticks span sections and stage exactly the ticked paths*, *ticking a second file leaves the diff on the first*, *clearing the ticked set takes its bulk actions away*.
+
+### Second pass, against screenshots of the running pane
+
+The reworked interface was then loaded in the real Desktop pane and photographed on every tab. That is the first time the new drawing was seen on the host, and it moved these from B to **A**: the tab strip and its active marker, row selection and hover washes, the icon set beside caption text, the hairlines, the History graph and lanes, the commit-detail panel, the ref chips, the Stash and Worktrees empty states, and the settings pickers showing their value.
+
+Five things the screenshots showed, and what changed:
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| The commit box floated directly under a short change list, with the rest of the pane empty below it | The root claims the body's window (`minHeight={scroll.bodyRows}`) and the view grows into it, so the commit box is the last thing drawn | engine: *the commit box is the last thing drawn, at the bottom of the window* |
+| Search fields were no wider than their placeholder, and cut it: "Search branches and tag…" | `Input` has no width prop — it takes the width of its Box, so the Box now carries an explicit cell width instead of relying on `flexGrow` | engine: *a search field is given a width, so its placeholder is not cut* |
+| Settings pickers started at a different column on every row, because `Select` draws its own label immediately before the value | A two-column grid: the row draws the label in a fixed-width column, the picker starts at one shared column | engine: *every settings row puts its picker in the same column* |
+| No way to read the panel in Chinese | A `language` setting (`en` default, `zh`) and a message table; every interface string goes through it | engine: *the panel speaks English by default and Chinese when asked* |
+| `↑0 ↓0` on every in-sync branch; "this session" in the alarm colour; author and date hidden in History at a width that had room; a filled Commit button that looked enabled while it would refuse | Zero counts hidden, the badge neutralised, the History threshold lowered to 64 columns, and the Commit button's **variant** changes with readiness — `dimColor` alone barely shows on a filled primary button | `hooks/ui/branches.tsx`, `misc.tsx`, `log.tsx`, `changes.tsx` |
+
+Also aligned: group headings and list rows now share one left edge (`Section` and the group header carry the row's own `paddingX`).
+
+**What the translation does not touch.** Git's own words stay as Git wrote them: hashes, paths, ref names, commit messages, status letters, and every error string. A panel that reworded those would show something the user cannot reproduce in a terminal. Element keys are also language-independent, so a control's address never moves when the language changes — the test asserts this.
+
+**One trade-off in the settings grid.** `Select` has no separate accessible-name prop: its `label` is both the visible label and the name. Drawing the label in its own column means the `Select` is addressed by `key` and labelled by the adjacent text in reading order, rather than by its own `label` prop. Alignment was the explicit ask; this is the cost, stated rather than hidden.
+
+### Right-click menus — what the API actually offers
+
+`ContextMenu` exists in the element table, and a plugin that opened a `Pane` is among those asked for its rows. But its props describe **transcript** content only: `row` (a transcript component and its id), `link`, `selection`, `code`. Nothing in the contract names an element inside a plugin's own pane, so there is no documented way to attach a menu to a branch row. Labelled **D — API limitation**, on the contract rather than on an experiment: no probe was run to see whether a right-click inside the pane raises it with `selection` set.
+
+What is reachable instead, in one press: pressing a branch, tag or remote row opens its action panel with every operation on it.
+
+### Third pass — diff readability, the height cap, and the message draft
+
+Three findings, two of them reported from the running pane.
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| Diff text was hard to read: long lines were cut at the right edge (`wrap="truncate-end"`), and a patch over the ceiling was cut *inside* a hunk — which the host's diff parser reads as no hunks at all, dropping the whole drawing to plain, uncoloured, unnumbered text | `wrap="wrap"` on every `Code`; `MAX_PATCH_CHARS` lowered 120,000 → 90,000 to stay under the host's own 100,000-character ceiling for one drawing; the cut now lands between hunks | `src/git/read.ts` `loadFileDiff`; engine *the diff is height-capped…* asserts the whole patch still reaches `Code` |
+| **Reported defect:** the diff area had no height limit, so a long patch pushed the commit input and its buttons out of the window | The diff sits in a Box capped at what the window has left, with `overflow="hidden"`. The cap clips the drawing, not the source, so gutters and colouring survive; one press (`Show full diff` / `Fit to panel`) lifts and restores it | engine: *the diff is height-capped so the commit box stays in the window* — asserts the cap is below `bodyRows`, that `overflow` is `hidden`, that the source still contains the added line, and that the toggle works both ways |
+| Per-row checkboxes were missing (see the correction above) | A `Text` ballot glyph inside its own Button, beside the name's Button | the four checkbox tests |
+
+**The message draft.** Generate is the mod's only model call, added on request. It is a text assist, not a Git operation: the reply lands in the message field and the person commits it themselves under the same guard as a typed message. The product brief's "deterministic local Git programs, no model calls" boundary is read as governing the Git read/write path — which stays deterministic — and this feature is documented as the one deliberate exception, with its bounds.
+
+What is verified, and what is not:
+
+- **B, automated:** scope (ticked set vs every change), the request's contents (branch, status, subjects, patches), credential masking on the way out, the budget and the named overflow, fence unwrapping, the model in force coming from Settings including a custom id, a refused request keeping the typed message, and that no `add`, `commit` or `restore` argv is produced by a draft. 18 unit tests on the pure request/reply functions, 7 engine tests on the press path.
+- **Not verified:** a draft against the live API. Every engine test answers `model.complete` from a canned reply, so the *quality* of a real draft, its latency, and the behaviour of a real provider's error and abort paths have not been observed. The cancel path is wired to an `AbortController` but has not been pressed against a call in flight.
 
 ## Environment
 
@@ -113,11 +158,11 @@ npm run check
 | Manifest, marketplace, hooks, required documents | `node scripts/check-manifest.mjs` | **pass** |
 | Typecheck | `tsc -p tsconfig.json` | **pass** (0 errors) |
 | Manifest + hooks as the engine reads them | `claude plugin validate .` (2.1.335) | **pass** |
-| Pure logic | `node --test "tests/unit/*.test.mjs"` | **pass — 59/59** |
+| Pure logic | `node --test "tests/unit/*.test.mjs"` | **pass — 77/77** |
 | Real repositories | `node --test "tests/integration/*.test.mjs"` | **pass — 58/58** |
-| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 33/33** |
+| Mod hooks and drawing under the engine | `claude plugin test .` (2.1.335) | **pass — 49/49** |
 
-150 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
+184 automated tests, all passing. Reproduce a single suite with `npm run test:node`, `npm run test:unit`, `npm run test:integration` or `npm run test:mod`.
 
 `claude plugin validate` reports two directory-profile findings that are not defects: `README_TRIVIAL` (written before the README was filled in) and `ICON_MISSING` (no icon shipped). It also emits TS5097 warnings from its own tsconfig about `allowImportingTsExtensions`; the project's own `tsc -p tsconfig.json` is clean.
 
@@ -131,11 +176,11 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 
 ## What each suite actually covers
 
-**Unit (59)** — fixed inputs, no Git process. Argument validation and credential masking (12), every parser against exact byte-level fixtures (24), DAG lane allocation and per-row SVG rendering (15), the Git version floor and path helpers (8). Includes the record-separator, rename-field-order and combined-scope-config cases that were got wrong first and are now pinned.
+**Unit (77)** — fixed inputs, no Git process. Argument validation and credential masking (12), every parser against exact byte-level fixtures (24), DAG lane allocation and per-row SVG rendering (15), the Git version floor and path helpers (8), the commit-draft request and reply (18). Includes the record-separator, rename-field-order and combined-scope-config cases that were got wrong first and are now pinned.
 
 **Integration (58)** — real temporary repositories created per test and removed afterwards, driven through the same domain code the pane uses, under a harness that mirrors the host's process policy (including its hooks-off injection). Covers repository resolution, status, refs, worktrees, stash, history, conflicts, in-progress operations, and every write operation including its refusal paths.
 
-**Engine (33)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose. Five of them assert presentation rather than behaviour: the value each settings picker shows, which tab carries the selection surface, that a long path keeps both ends, and that no Box asks for a pixel height the host would count in character cells.
+**Engine (49)** — the real `hooks/register.tsx` loaded by the real engine, with `$.process.run` answered from canned Git output so the real parsers run. Mounts the pane on `desktop`, and on `terminal` / `vscode` / `mobile` to prove the notice. Presses buttons and types into fields by key. Asserts on argv, not on prose. Five of them assert presentation rather than behaviour: the value each settings picker shows, which tab carries the selection surface, that a long path keeps both ends, and that no Box asks for a pixel height the host would count in character cells.
 
 ## Acceptance matrix
 
@@ -159,12 +204,18 @@ Results are tabulated in [architecture.md](architecture.md#performance).
 | Staged / unstaged kept apart; one file on both sides | B | integration: *one file can be both staged and unstaged*; engine: *the panel shows the repository, branch and change counts*. The Desktop observation had no file on both sides |
 | Rename, delete, untracked, conflict kinds | B | integration: *untracked, deleted and renamed paths are told apart* |
 | Spaces, Unicode, quotes in paths | B | integration: *untracked files with spaces and unicode survive the NUL protocol*; unit: *a path with spaces, unicode and a quote survives -z intact* |
-| Diff rendered by the host's code element | B | engine: *selecting a file draws its diff with the host code element* |
+| Diff rendered by the host's code element, wrapped not cut | B | engine: *selecting a file draws its diff with the host code element*; `wrap="wrap"` on every `Code`, patch cut between hunks under the host's 100,000-character ceiling |
+| Diff height capped so the commit box stays in view | B | engine: *the diff is height-capped so the commit box stays in the window* — cap below `bodyRows`, `overflow="hidden"`, whole source still handed to `Code`, toggle both ways |
 | Untracked file shown as an addition | B | `loadFileDiff` synthesises the patch from the file text (portable, no `/dev/null`) |
-| Stage / unstage exactly the selected paths | B | engine: *staging takes exactly the selected path, never the whole tree*, *the bulk action stages only the paths its own list shows*, *a section bulk action never reaches into another section*, *unstaging restores only the selected path* |
+| Stage / unstage exactly the ticked paths, across sections | B | engine: *ticks span sections and stage exactly the ticked paths*, *staging takes exactly the selected path, never the whole tree*, *the bulk action stages only the paths its own list shows*, *a section bulk action never reaches into another section*, *unstaging restores only the selected path* |
 | Unstage on an unborn branch | B | integration: *unstaging works on an unborn branch* |
 | Hunk-level staging | **D** | No per-line selection or range primitive in the desktop element table; `Code` renders, it does not edit |
-| Multi-select by modifier-click | **C** | `UiPressArgument` has no modifier state → explicit `☐`/`☑` per row plus a selection bar |
+| Multi-select by modifier-click | **C** | `UiPressArgument` has no modifier state → explicit `☐`/`☑` per row plus a selection bar. Engine: *a checkbox ticks a path without opening its diff*, *ticking a second file leaves the diff on the first*, *clearing the ticked set takes its bulk actions away* |
+| Generate a commit-message draft, scoped to the ticks or to every change | B | engine: *Generate writes a draft into the message field and commits nothing*, *with nothing ticked…every change*, *with paths ticked…those alone*, *a clean tree offers no draft to write*; unit: 18 tests on the request and reply. **Live API not exercised** |
+| The draft's model is configurable, including a full id | B | engine: *the model in force is the one settings names* — `session` resolves through `$.session.model()`, `custom` uses the typed id |
+| Credentials masked before a draft request leaves | B | engine: *a credential in a patch is masked before the request leaves*; unit: *every token family it knows is masked*, *a private key block goes whole*, *a URL keeps its scheme and host*. Best effort, not a secret scanner |
+| A draft never writes to Git | B | engine: *Generate writes a draft…* asserts no `commit`, `add` or `restore` argv; the reply only sets `draft.commitMessage` |
+| A refused or cancelled draft keeps the typed message | B | engine: *a refused model request keeps the message the person typed*. The abort path is wired but **not pressed against a call in flight** |
 | Commit with a message you write | B | integration: *a message with hashes, quotes and unicode is stored verbatim*; engine: *a commit runs with the message and reports the result* |
 | Real hash after commit | B | integration: *a commit runs the repository pre-commit hook and reports the real hash* |
 | Repository hooks preserved | B | integration: *a commit runs the repository pre-commit hook…*, *a failing hook aborts the commit and keeps the index and message*, *the host policy leaves hooks disabled*. **Real-host confirmation pending** — see below |
@@ -346,7 +397,9 @@ Item 1 is done (see [Observed in Desktop](#observed-in-desktop)). The rest needs
 5. **Branches / Stash / Worktrees** render and their actions work.
 6. Resize the pane narrow and wide; switch the app between light and dark; minimise to the widget and reopen; close and reopen the pane.
 7. `/git` typed at the prompt, and `/git` on a terminal session showing the short notice.
-8. **The reworked interface** ([Interface](#interface)), none of which has been seen on the real host: the tab strip's active marker and underline; row hover and selection washes in both themes; the icon set at its drawn size beside caption text; the hairlines; the Settings dialog's pickers showing the value in force; a dialog's warning block and its drawn checkboxes.
+8. **The second interface pass** ([Second pass](#second-pass-against-screenshots-of-the-running-pane)), none of which has been seen on the host yet: the commit box at the bottom of the pane; search fields at their new width with whole placeholders; the settings grid's aligned column; the panel in Chinese; the neutral "this session" badge and the hidden zero counts.
+9. Both themes. Every screenshot so far is the light theme; the washes and icon inks are chosen to serve both, but the dark theme has not been looked at.
+10. **The third pass** ([Third pass](#third-pass--diff-readability-the-height-cap-and-the-message-draft)), none of it seen on the host: the per-row checkboxes and the selection bar; the diff wrapped and height-capped with its `Show full diff` toggle; the Generate button, its progress and Cancel, and the model picker in Settings.
 
 ### 2. Windows
 
@@ -356,7 +409,11 @@ Not run here. The CI matrix runs the unit and integration suites on `windows-lat
 
 Settled; see [Installed from GitHub](#installed-from-github). What remains is typing `/plugin install desktop-git --marketplace Refinex-Space/claude-desktop-git` at a prompt instead of using the CLI, and resolving `network.hosts` before any plugin-directory submission.
 
-### 4. Submodule recursion
+### 4. The live model call
+
+Every engine test answers `model.complete` from a canned reply, so what has not been observed is: a real draft's quality against a real repository, its latency, a real provider's error and rate-limit responses, and the Cancel button pressed against a call in flight. The bounds (24 KB, 40 patches, 2048 tokens, 60 s) and the masking are verified as code and as unit tests, not against a live response.
+
+### 5. Submodule recursion
 
 A submodule resolves to its own repository and is labelled, but the pane does not walk into submodules from the superproject, and does not offer superproject operations. Nothing beyond that is claimed.
 

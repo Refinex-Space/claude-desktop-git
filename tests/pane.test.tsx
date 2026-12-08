@@ -391,7 +391,6 @@ test('a selection stored under an earlier shape is declined, not reinterpreted',
     logLimit: 0,
     showUntracked: true,
     isDense: false,
-    diffExpanded: false,
     dialog: null,
   }
   const stale: Shaped<GitUiState> = { shape: 'dg-1', value: oldUi }
@@ -447,7 +446,7 @@ test('the bulk action stages only the paths its own list shows', async ($, on) =
   await ui.input({ key: 'changes-filter', text: 'src', kind: 'change' })
   const bulk = await ui.find({ key: 'bulk-unstaged-Changes' })
   expect(bulk).toBeDefined()
-  expect(JSON.stringify(bulk)).toContain('Stage 1')
+  expect(JSON.stringify(bulk)).toContain('Stage all 1')
   await ui.press({ key: 'bulk-unstaged-Changes' })
   const add = calls.find(argv => argv.includes('add'))
   expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'src/app.ts'])
@@ -853,26 +852,151 @@ test('clearing the ticked set takes its bulk actions away', async ($, on) => {
   await ui.unmount()
 })
 
-test('the diff is height-capped so the commit box stays in the window', async ($, on) => {
+const NARROW = { ...PANE, props: { ...PANE.props, bodyColumns: 60 } } as const
+
+test('in a narrow pane an open file takes the body, and Back brings the list and commit box back', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+
+  expect(await ui.find({ key: 'commit-box' })).toBeDefined()
+  await ui.press({ key: 'unstaged:src/app.ts' })
+  // The file view owns the body: no list to push it down, no commit box for
+  // the patch to push out of the window.
+  expect(await ui.find({ key: 'commit-box' })).toBeUndefined()
+  expect(await ui.find({ key: 'pick:unstaged:src/app.ts' })).toBeUndefined()
+  expect(await ui.find({ key: 'act-stage' })).toBeDefined()
+  // The patch is drawn whole, never clipped by a guessed height.
+  const code = await ui.find({ type: 'Code' })
+  expect(code?.props.source).toContain('+new line')
+  expect((await ui.find({ key: 'diff-frame' }))?.props.height).toBeUndefined()
+
+  await ui.press({ key: 'file-back' })
+  expect(await ui.find({ key: 'commit-box' })).toBeDefined()
+  expect(await ui.find({ key: 'pick:unstaged:src/app.ts' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the next-file key walks the changes in the order the list draws them', async ($, on) => {
+  const { calls } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+
+  await ui.press({ key: 'staged:README.md' })
+  expect((await ui.find({ type: 'Text', text: '1 / 3' }))?.text).toBe('1 / 3')
+  await ui.press({ key: 'file-next' })
+  expect((await ui.find({ type: 'Text', text: '2 / 3' }))?.text).toBe('2 / 3')
+  const diff = [...calls].reverse().find(argv => argv.includes('diff'))
+  expect(diff?.includes('src/app.ts')).toBe(true)
+  await ui.press({ key: 'file-prev' })
+  await ui.press({ key: 'file-prev' })
+  // Wraps from the first to the last, as an IDE's change navigator does.
+  expect((await ui.find({ type: 'Text', text: '3 / 3' }))?.text).toBe('3 / 3')
+  await ui.unmount()
+})
+
+test('in a wide pane the commit box stays beside an open file', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
   await ui.press({ key: 'unstaged:src/app.ts' })
-  const frame = await ui.find({ key: 'diff-frame' })
-  expect(frame).toBeDefined()
-  expect(frame?.props.overflow).toBe('hidden')
-  const cap = frame?.props.height as number
-  expect(typeof cap).toBe('number')
-  expect(cap).toBeLessThan(PANE.props.scroll.bodyRows)
-  // The whole patch still reaches the renderer: only the drawing is clipped.
-  const code = await ui.find({ type: 'Code' })
-  expect(code?.props.source).toContain('+new line')
+  expect(await ui.find({ type: 'Code' })).toBeDefined()
+  expect(await ui.find({ key: 'commit-box' })).toBeDefined()
+  expect(await ui.find({ key: 'pick:unstaged:src/app.ts' })).toBeDefined()
+  expect(await ui.find({ key: 'file-back' })).toBeUndefined()
+  await ui.unmount()
+})
 
-  await ui.press({ key: 'diff-expand' })
-  expect((await ui.find({ key: 'diff-frame' }))?.props.height).toBeUndefined()
-  await ui.press({ key: 'diff-expand' })
-  expect(typeof (await ui.find({ key: 'diff-frame' }))?.props.height).toBe('number')
+test('a row’s + stages that one file and nothing else', async ($, on) => {
+  const { calls } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'quick:unstaged:notes.txt' })
+  const add = calls.find(argv => argv.includes('add'))
+  expect(add?.slice(add.indexOf('--'))).toEqual(['--', 'notes.txt'])
+  // No file was opened by it.
+  expect(await ui.find({ key: 'act-stage' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a group’s checkbox ticks that group, and the toolbar’s ticks everything shown', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'pick-sec:Untracked' })
+  expect((await ui.find({ type: 'Text', text: '1 selected' }))?.text).toBe('1 selected')
+  await ui.press({ key: 'pick-sec:Untracked' })
+  expect(await ui.find({ key: 'sel-clear' })).toBeUndefined()
+
+  await ui.press({ key: 'pick-all' })
+  expect((await ui.find({ type: 'Text', text: '3 selected' }))?.text).toBe('3 selected')
+  await ui.press({ key: 'pick-all' })
+  expect(await ui.find({ key: 'sel-clear' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a folded group hides its rows and keeps its count', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'fold:Changes' })
+  expect(await ui.find({ key: 'unstaged:src/app.ts' })).toBeUndefined()
+  expect(await ui.find({ key: 'bulk-unstaged-Changes' })).toBeDefined()
+  await ui.press({ key: 'fold:Changes' })
+  expect(await ui.find({ key: 'unstaged:src/app.ts' })).toBeDefined()
+  await ui.unmount()
+})
+
+/* ------------------------------------------------------------ ref menus */
+
+test('a branch row opens its menu, naming the refs each entry acts on', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'tab-branches' })
+  expect(await ui.find({ key: 'ba-switch' })).toBeUndefined()
+  await ui.press({ key: 'more:local:topic' })
+  expect(await ui.find({ key: 'ba-switch' })).toBeDefined()
+  expect(JSON.stringify(await ui.find({ key: 'mi-ba-merge' }))).toContain('Merge into main')
+  // The current branch offers neither a checkout nor a delete.
+  await ui.press({ key: 'local:main' })
+  expect(await ui.find({ key: 'ba-switch' })).toBeUndefined()
+  expect(await ui.find({ key: 'ba-delete' })).toBeUndefined()
+  expect(await ui.find({ key: 'ba-rename' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a destructive menu entry asks first and closes the menu', async ($, on) => {
+  const { calls } = engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'tab-branches' })
+  await ui.press({ key: 'local:topic' })
+  await ui.press({ key: 'ba-delete' })
+  expect(await ui.find({ key: 'dlg-confirm' })).toBeDefined()
+  expect(calls.some(argv => argv.includes('branch') && argv.includes('-d'))).toBe(false)
+  await ui.press({ key: 'dlg-cancel' })
+  expect(await ui.find({ key: 'ba-delete' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a narrow pane opens a commit as a view of its own, with Back', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+
+  await ui.press({ key: 'tab-log' })
+  await ui.press({ key: 'c-1111111111111111111111111111111111111111' })
+  expect(await ui.find({ key: 'cd-back' })).toBeDefined()
+  expect(await ui.find({ key: 'c-2222222222222222222222222222222222222222' })).toBeUndefined()
+  await ui.press({ key: 'cd-back' })
+  expect(await ui.find({ key: 'c-2222222222222222222222222222222222222222' })).toBeDefined()
   await ui.unmount()
 })
 

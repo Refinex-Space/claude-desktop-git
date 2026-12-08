@@ -7,14 +7,15 @@ import type { GitActivity, GitDetail, GitDraft, GitPrefs, GitSnapshot, GitUiStat
  * so a hot reload keeps the panel's place. Each atom carries a shape tag: a
  * value an earlier version stored under another tag reads as the initial.
  *
- * `dg-4`: `selection.paths` is the ticked set and `detailPath` is the file being
- * viewed — two different things, as in an IDE — and preferences gained the
- * model a commit-message draft is written with. A value stored under an
+ * `dg-5`: `selection.paths` is the ticked set and `detailPath` is the file being
+ * viewed — two different things, as in an IDE. A file being viewed is now a
+ * view of its own (the list steps aside in a narrow pane), so the diff is no
+ * longer height-capped and `diffExpanded` is gone. A value stored under an
  * earlier tag meant something else, so it is declined rather than reinterpreted.
  * Settings survive it: `session.start` reads them from `$.store`.
  */
 
-export const SHAPE = 'dg-4'
+export const SHAPE = 'dg-5'
 
 export const emptySnapshot: GitSnapshot = {
   generation: 0,
@@ -51,7 +52,6 @@ export const emptyUi: GitUiState = {
   logLimit: 0,
   showUntracked: true,
   isDense: false,
-  diffExpanded: false,
   dialog: null,
 }
 

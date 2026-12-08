@@ -317,8 +317,6 @@ export type GitUiState = {
   logLimit: number
   showUntracked: boolean
   isDense: boolean
-  /** The diff area is height-capped until the person asks for all of it. */
-  diffExpanded: boolean
   dialog: GitDialog | null
 }
 

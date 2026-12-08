@@ -56,6 +56,17 @@ export type IconName =
   | 'circle'
   | 'circle-check'
   | 'sparkle'
+  | 'chevron-left'
+  | 'more'
+  | 'minus'
+  | 'undo'
+  | 'edit'
+  | 'link'
+  | 'switch'
+  | 'compare'
+  | 'rebase'
+  | 'folder'
+  | 'cherry'
 
 const PATHS: Record<IconName, string> = {
   branch: '<circle cx="4.5" cy="3.5" r="1.8"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="5.5" r="1.8"/><path d="M4.5 5.3v5.4"/><path d="M11.5 7.3c0 2.4-2 3.2-4.2 3.6"/>',
@@ -83,6 +94,17 @@ const PATHS: Record<IconName, string> = {
   circle: '<circle cx="8" cy="8" r="4.4"/>',
   'circle-check': '<circle cx="8" cy="8" r="5.6"/><path d="m5.4 8.2 1.9 1.9 3.4-4"/>',
   sparkle: '<path d="M7.4 2.8 8.7 6.1 12 7.4 8.7 8.7 7.4 12 6.1 8.7 2.8 7.4 6.1 6.1Z"/><path d="M12.2 10.4v2.6M10.9 11.7h2.6"/>',
+  'chevron-left': '<path d="m9.8 4-4 4 4 4"/>',
+  more: '<circle cx="3.6" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="12.4" cy="8" r=".9" fill="currentColor" stroke="none"/>',
+  minus: '<path d="M3.4 8h9.2"/>',
+  undo: '<path d="M5.2 4.2 2.6 6.8l2.6 2.6"/><path d="M2.8 6.8h6.4a3.6 3.6 0 0 1 0 7.2H6.4"/>',
+  edit: '<path d="M10.4 2.9a1.4 1.4 0 0 1 2 0l.7.7a1.4 1.4 0 0 1 0 2L6.2 12.5 3 13.2l.7-3.2 6.7-7.1Z"/><path d="m9.4 4 2.6 2.6"/>',
+  link: '<path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/>',
+  switch: '<path d="M2.8 5.2h9.6"/><path d="m10 2.8 2.4 2.4L10 7.6"/><path d="M13.2 10.8H3.6"/><path d="m6 8.4-2.4 2.4L6 13.2"/>',
+  compare: '<circle cx="4.5" cy="4" r="1.7"/><circle cx="11.5" cy="12" r="1.7"/><path d="M4.5 5.7v3.1a2 2 0 0 0 2 2h3.2"/><path d="M11.5 10.3V7.2a2 2 0 0 0-2-2H6.3"/>',
+  rebase: '<circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="3.5" r="1.8"/><circle cx="11.5" cy="12.5" r="1.8"/><path d="M11.5 5.3v5.4"/><path d="M6.3 12.5h3.4"/>',
+  folder: '<path d="M2.4 4.4a1 1 0 0 1 1-1h3l1.4 1.6h4.8a1 1 0 0 1 1 1v6.6a1 1 0 0 1-1 1H3.4a1 1 0 0 1-1-1V4.4Z"/>',
+  cherry: '<circle cx="4.8" cy="11.4" r="2.2"/><circle cx="11.2" cy="11.4" r="2.2"/><path d="M4.8 9.2c.4-3 2.2-5.4 5.6-6.4"/><path d="M11.2 9.2c-.2-2.4-.4-4.4-.8-6.4"/>',
 }
 
 /** One icon as a standalone SVG document. */

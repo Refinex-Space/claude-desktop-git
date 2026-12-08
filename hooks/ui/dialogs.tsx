@@ -295,7 +295,7 @@ function specFor(ctx: Ctx, dialog: GitDialog): Spec {
 
 /** One label column for every settings row, so the controls line up. */
 function labelCells(ctx: Ctx): number {
-  return Math.min(14, Math.max(8, Math.floor(ctx.columns * 0.4)))
+  return Math.min(24, Math.max(12, Math.floor(ctx.columns * 0.38)))
 }
 
 /**

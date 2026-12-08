@@ -171,12 +171,42 @@ async function showPath($: EngineInterface, path: string, side: 'staged' | 'unst
 }
 
 /**
+ * Keep the file view truthful after a write: follow the path to the side it
+ * still has (a staged file is shown staged), or leave the view when the change
+ * is gone. Without it the view would keep drawing a patch Git no longer has.
+ */
+async function reconcileDetail($: EngineInterface, prefer: 'staged' | 'unstaged', touched?: readonly string[]): Promise<void> {
+  const state = await getUi($)
+  const path = state.selection.detailPath
+  if (path === null || state.tab !== 'changes') return
+  if (touched !== undefined && !touched.includes(path)) return
+  const current = await getSnapshot($)
+  const entry = current.status?.entries.find(item => item.path === path)
+  if (!entry) {
+    await closeFile($)
+    return
+  }
+  const has = (side: 'staged' | 'unstaged') =>
+    side === 'staged' ? entry.staged !== undefined : entry.unstaged !== undefined || entry.isUntracked || entry.conflict !== undefined
+  const side = has(prefer) ? prefer : has(state.selection.diffSide) ? state.selection.diffSide : has('staged') ? 'staged' : 'unstaged'
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, diffSide: side } }))
+  await showPath($, path, side)
+}
+
+/** The header's Refresh: re-read the repository, then the file on screen. */
+export async function refreshAll($: EngineInterface): Promise<void> {
+  await refresh($, { isFull: true })
+  const state = await getUi($)
+  await reconcileDetail($, state.selection.diffSide)
+}
+
+/**
  * Open one file's diff. This is the row's name, not its checkbox: what is on
  * screen and what is ticked are two different things, as in an IDE.
  */
 export async function selectPath($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
   const state = await getUi($)
-  const closing = state.selection.detailPath === path
+  const closing = state.selection.detailPath === path && state.selection.diffSide === side
   await patchUi($, value => ({
     ...value,
     selection: { ...value.selection, detailPath: closing ? null : path, diffSide: side },
@@ -209,14 +239,44 @@ export async function clearSelection($: EngineInterface): Promise<void> {
 }
 
 /**
- * Lift or restore the diff area's height cap.
- *
- * Capped, the diff is clipped by its Box while the whole patch still reaches
- * the host's renderer — so colouring and gutters survive the clip, and the
- * commit box below it stays inside the window.
+ * Tick a whole group, or untick it when every path in it is already ticked —
+ * the group heading's checkbox, and the toolbar's "all".
  */
-export async function toggleDiffExpanded($: EngineInterface): Promise<void> {
-  await patchUi($, value => ({ ...value, diffExpanded: !value.diffExpanded }))
+export async function toggleMany($: EngineInterface, paths: readonly string[]): Promise<void> {
+  if (paths.length === 0) return
+  await patchUi($, value => {
+    const current = value.selection.paths
+    const every = paths.every(path => current.includes(path))
+    const next = every ? current.filter(path => !paths.includes(path)) : [...current, ...paths.filter(path => !current.includes(path))]
+    return { ...value, selection: { ...value.selection, paths: next } }
+  })
+}
+
+/** Switch which side of the open file is on screen, staying in the file view. */
+export async function showSide($: EngineInterface, path: string, side: 'staged' | 'unstaged'): Promise<void> {
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, detailPath: path, diffSide: side } }))
+  await showPath($, path, side)
+}
+
+/** Leave the file view and go back to the list. */
+export async function closeFile($: EngineInterface): Promise<void> {
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, detailPath: null } }))
+  await patchDetail($, value => ({ ...value, diff: null, stage: null, stageText: null, error: null }))
+}
+
+/**
+ * Open the change before or after the one on screen, in the order the list
+ * draws them, so a review is one key per file.
+ */
+export async function stepFile($: EngineInterface, order: readonly { path: string; side: 'staged' | 'unstaged' }[], by: 1 | -1): Promise<void> {
+  if (order.length === 0) return
+  const state = await getUi($)
+  const at = order.findIndex(item => item.path === state.selection.detailPath && item.side === state.selection.diffSide)
+  const from = at === -1 ? order.findIndex(item => item.path === state.selection.detailPath) : at
+  const next = order[(from + by + order.length) % order.length]
+  if (!next) return
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, detailPath: next.path, diffSide: next.side } }))
+  await showPath($, next.path, next.side)
 }
 
 export async function openDiff($: EngineInterface, source: DiffSource): Promise<void> {
@@ -419,6 +479,7 @@ export async function stageSelected($: EngineInterface): Promise<void> {
     const context = await writeContext($)
     return ops.stagePaths(context, pathGuard(current, entries), entries.map(entry => entry.path))
   })
+  await reconcileDetail($, 'staged', entries.map(entry => entry.path))
 }
 
 export async function unstageSelected($: EngineInterface): Promise<void> {
@@ -430,6 +491,7 @@ export async function unstageSelected($: EngineInterface): Promise<void> {
     const context = await writeContext($)
     return ops.unstagePaths(context, pathGuard(current, entries), entries.map(entry => entry.path))
   })
+  await reconcileDetail($, 'unstaged', entries.map(entry => entry.path))
 }
 
 export async function stageAll($: EngineInterface, side: 'staged' | 'unstaged', only?: readonly string[]): Promise<void> {
@@ -447,6 +509,7 @@ export async function stageAll($: EngineInterface, side: 'staged' | 'unstaged', 
     const paths = scoped.map(entry => entry.path)
     return side === 'unstaged' ? ops.stagePaths(context, guard, paths) : ops.unstagePaths(context, guard, paths)
   })
+  await reconcileDetail($, side === 'unstaged' ? 'staged' : 'unstaged', scoped.map(entry => entry.path))
 }
 
 export async function commitStaged($: EngineInterface, isAmend: boolean): Promise<void> {
@@ -468,6 +531,7 @@ export async function commitStaged($: EngineInterface, isAmend: boolean): Promis
     { requiresIdle: true },
   )
   if (outcome?.ok) {
+    await reconcileDetail($, 'unstaged')
     await patchDraft($, value => ({ ...value, commitMessage: '' }))
     if (outcome.newOid) $.ui.toast(`Committed ${outcome.newOid.slice(0, 8)}`)
   }
@@ -578,6 +642,21 @@ export async function selectCommit($: EngineInterface, oid: string): Promise<voi
   await openCommit($, oid, null)
 }
 
+/** Leave a commit's detail and go back to the history list. */
+export async function closeCommit($: EngineInterface): Promise<void> {
+  await patchUi($, value => ({ ...value, selection: { ...value.selection, commitOid: null, detailPath: null } }))
+  await patchDetail($, () => emptyDetail)
+}
+
+/** Open the commit before or after the one on screen, in the list's order. */
+export async function stepCommit($: EngineInterface, oids: readonly string[], by: 1 | -1): Promise<void> {
+  const state = await getUi($)
+  const at = oids.indexOf(state.selection.commitOid ?? '')
+  const next = oids[at + by]
+  if (next === undefined) return
+  await openCommit($, next, null)
+}
+
 export async function selectCommitParent($: EngineInterface, parentIndex: number | null): Promise<void> {
   const state = await getUi($)
   const oid = state.selection.commitOid
@@ -657,6 +736,16 @@ export async function runCompare($: EngineInterface, from: string, to: string): 
   } catch (error) {
     await patchDetail($, value => ({ ...value, isLoading: false, error: error instanceof Error ? error.message : String(error) }))
   }
+}
+
+export async function closeCompare($: EngineInterface): Promise<void> {
+  await patchDetail($, value => ({ ...value, compare: null }))
+}
+
+/** Open History scoped to one ref, from that ref's menu. */
+export async function showRefHistory($: EngineInterface, ref: string): Promise<void> {
+  await patchUi($, value => ({ ...value, tab: 'log', selection: { ...value.selection, commitOid: null, detailPath: null } }))
+  await setLogScope($, { kind: 'ref', ref })
 }
 
 /* ------------------------------------------------- dialog confirmations */
@@ -752,6 +841,7 @@ export async function confirmDialog($: EngineInterface): Promise<void> {
       return
     case 'discard':
       await run(`Discard unstaged changes in ${dialog.paths.length} file(s)`, context => ops.discardUnstaged(context, guard, dialog.paths))
+      await reconcileDetail($, 'unstaged', dialog.paths)
       return
     case 'newWorktree':
       await run('Add worktree', context =>

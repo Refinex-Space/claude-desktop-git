@@ -5,8 +5,7 @@ import { Action, Empty, Figure, Icon, Rule } from './kit.tsx'
 import { INK, RULE_WIDTH, hairline } from './icons.ts'
 import type { IconName } from './icons.ts'
 import type { MessageKey } from './strings.ts'
-import { advance, dismissResult, fetchRemote, openDialog, pushCurrent, setTab } from '../actions.ts'
-import { refresh } from '../controller.ts'
+import { advance, dismissResult, fetchRemote, openDialog, pushCurrent, refreshAll, setTab } from '../actions.ts'
 import { changesView } from './changes.tsx'
 import { branchesView } from './branches.tsx'
 import { logView } from './log.tsx'
@@ -50,7 +49,7 @@ function repoBadges(ctx: Ctx): El[] {
  * branch with its sync state and the sync actions that state describes.
  */
 function header(ctx: Ctx, $: EngineInterface): El {
-  const { Box, Text } = ctx.el
+  const { Box, Text, Button } = ctx.el
   const { snapshot, activity } = ctx
   const repo = snapshot.repo
   const head = snapshot.status?.head
@@ -72,15 +71,17 @@ function header(ctx: Ctx, $: EngineInterface): El {
           : snapshot.loadedAt > 0
             ? <Figure el={ctx.el} key="h-time" icon="clock" text={relativeTime(Math.floor(snapshot.loadedAt / 1000), Date.now())} />
             : null}
-        <Action el={ctx.el} key="tb-refresh" icon="refresh" label={t(ctx, 'refresh')} hotkey="r" onPress={() => void refresh($, { isFull: true })} />
+        <Action el={ctx.el} key="tb-refresh" icon="refresh" label={t(ctx, 'refresh')} hotkey="r" onPress={() => void refreshAll($)} />
         <Action el={ctx.el} key="tb-settings" icon="settings" label={t(ctx, 'settings')} onPress={() => void openDialog($, { kind: 'settings' })} />
       </Box>
 
       {repo && (
         <Box flexDirection="row" alignItems="center" columnGap="sm" flexWrap="wrap">
-          <Box flexDirection="row" alignItems="center" columnGap="xs">
+          <Box key="head-slot" flexDirection="row" alignItems="center" columnGap="xs" paddingX="xs" hover={{ backgroundColor: INK.hover }}>
             {Icon(ctx.el, detached ? 'commit' : 'branch', detached ? INK.changed : INK.accent, 14)}
-            <Text color={detached ? 'warning' : 'text'} mono weight="semibold" wrap="truncate-end">{headLabel(ctx)}</Text>
+            <Button key="head-branch" plain onPress={() => void setTab($, 'branches')}>
+              <Text color={detached ? 'warning' : 'text'} mono weight="semibold" wrap="truncate-end">{headLabel(ctx)}</Text>
+            </Button>
             {head?.kind === 'unborn' && <Text color="subtle" size="caption">{t(ctx, 'noCommits')}</Text>}
             {detached && <Text color="subtle" size="caption">{t(ctx, 'detached')}</Text>}
           </Box>
@@ -133,7 +134,8 @@ function tabs(ctx: Ctx, $: EngineInterface): El {
   const countOf = (key: GitTab): number => {
     if (key === 'changes') return (counts?.staged ?? 0) + (counts?.unstaged ?? 0) + (counts?.untracked ?? 0)
     if (key === 'stash') return ctx.snapshot.stash.length
-    if (key === 'worktrees') return ctx.snapshot.worktrees.length
+    // One worktree is the normal case; a count only says something from two.
+    if (key === 'worktrees') return ctx.snapshot.worktrees.length > 1 ? ctx.snapshot.worktrees.length : 0
     return 0
   }
   return (
@@ -303,7 +305,7 @@ export function paneView(ctx: Ctx, $: EngineInterface): El {
     >
       {header(ctx, $)}
       {Rule(ctx.el, 'rule-head')}
-      {tabs(ctx, $)}
+      {ctx.ui.dialog?.kind === 'settings' ? null : tabs(ctx, $)}
       {operationBar(ctx, $)}
       {resultBar(ctx, $)}
       {busyLine(ctx)}

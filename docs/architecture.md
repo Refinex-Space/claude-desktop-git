@@ -11,7 +11,7 @@ hooks/                      the mod: everything that touches the host
   actions.ts                one function per user intent; builds guards, calls the domain
   ui/                       pane, changes, branches, log, misc, dialogs — pure drawing
   ui/icons.ts               the icon set, its inks and the hairline
-  ui/kit.tsx                shared surfaces: row, heading, inset, empty state, figure, checkbox
+  ui/kit.tsx                shared surfaces: row, heading, inset, empty state, figure, checkbox, glyph, menu
   ui/strings.ts             every interface message, en + zh; Git output is never translated
 
 src/                        the Git domain: no host imports at all
@@ -34,7 +34,7 @@ Because the domain is plain TypeScript with no build step, Node 24's type stripp
 
 Six atoms, all under the `desktop-git` plugin, all carrying the same shape tag:
 
-Every atom's tag is exported from `hooks/state.ts` and used by both the writing atoms there and the pane's own view atoms in `register.tsx`. One definition matters: the tag is how new code declines a value an older build stored, and two copies of it let the reading and writing sides accept different things — which is exactly what happened when the tag was first bumped. It is bumped when the *meaning* of a value changes, not only its fields: `dg-2` marks the move from a set of ticked paths to one selected path. Settings survive a bump because `session.start` reads them from `$.store`.
+Every atom's tag is exported from `hooks/state.ts` and used by both the writing atoms there and the pane's own view atoms in `register.tsx`. One definition matters: the tag is how new code declines a value an older build stored, and two copies of it let the reading and writing sides accept different things — which is exactly what happened when the tag was first bumped. It is bumped when the *meaning* of a value changes, not only its fields: `dg-2` marked the move from a set of ticked paths to one selected path, and `dg-5` the move from a height-capped diff (`diffExpanded`) to a file view of its own. Settings survive a bump because `session.start` reads them from `$.store`.
 
 | Atom | Holds | Written by |
 |---|---|---|
@@ -149,7 +149,7 @@ The request carries the branch, the scoped paths with their Git status letters, 
 
 ## Drawing
 
-`paneView` composes header → tabs → operation bar → dialog → body → result bar. Wide panes put the list and the diff side by side; narrow panes stack them. `isWide(ctx)` is the single breakpoint.
+`paneView` composes header → tabs → operation bar → dialog → body → result bar. From `isWide(ctx)` (84 columns) Changes puts the list and an open file side by side; below it the file is a view of its own. History does the same with a commit's detail at 110 columns, since a commit row needs more room than a change row. Settings hide the tab strip, so they never read as part of whichever tab was in front.
 
 Every view composes `ui/kit.tsx` rather than hand-rolling a row, a heading or an empty state, so spacing, alignment and state treatment are decided once. Two facts about the element table shape all of it:
 
@@ -160,15 +160,23 @@ Selection and hover live on the row’s `Box` (`backgroundColor` plus `hover`), 
 
 **A `Button` takes only strings and `Text`.** The engine refuses any other child outright — `Button … holds strings and Text, not <Box>` — and skips the whole render hook when it sees one. That decides two things: an icon sits *beside* its Button inside a keyed Box (`Action`), never inside it; and a checkbox is a `Text` glyph (`☐` / `☑`), not a drawn box, so it can be a Button's own child and take the press. A bordered Box would fail twice over, since a border spends a cell on each side of a one-cell box.
 
-### Two targets on one row
+### Three targets on one row
 
-A change row carries two independent presses: `pick:<side>:<path>` ticks the path into `selection.paths`, and `<side>:<path>` opens its diff in `selection.detailPath`. They never disturb each other, so ticking a few files while reading a fourth is one gesture each — the IDE arrangement, without modifier keys the press event does not carry. The ticked set spans sections, and `Stage N` / `Unstage N` act on exactly it.
+A change row carries three independent presses: `pick:<side>:<path>` ticks the path into `selection.paths`, `<side>:<path>` opens the file, and `quick:<side>:<path>` (`+` / `−`) stages or unstages that one file. None disturbs the others, so ticking a few files while reading a fourth is one gesture each — the IDE arrangement, without modifier keys the press event does not carry. The ticked set spans sections; a group heading's checkbox ticks the group, the toolbar's ticks everything shown, and `Stage N` / `Unstage N` act on exactly the set. The toolbar is always drawn, so the first tick never pushes the list down a row.
+
+### The file view
+
+Opening a file makes it a view of its own. In a narrow pane it replaces the list and the commit box, with Back, its place in the list (`2 / 7`) and previous / next (`file-prev` / `file-next`, wrapping, in the order the list draws). In a wide pane it sits beside the list, and the commit box follows the list in the left column instead of the window's bottom.
+
+This replaces the earlier height cap. A desktop pane scrolls its whole tree — `overflowY="scroll"` is terminal-only — so there is no inner scroller to give the diff, and a cap computed from `scroll.bodyRows` had to guess how tall the chrome above it draws; on a real window it guessed short and the commit box still slid off. With the file view nothing competes with the patch: it is drawn whole and the pane scrolls it. After a stage, unstage, discard or commit that touched the open file, the view follows it to the side it still has, or closes when the change is gone.
+
+### Ref menus
+
+A ref row opens a menu under itself — from the name or the `⋯` at the end of the row. Entries name the refs they act on (`Merge into main…`), run in the order an IDE's branch popup uses (move there, make from it, relate it to the current branch, manage it), and put the destructive ones last in the danger ink. The menu draws in place rather than floating because neither primitive a popover needs exists for a pane: see *Known limits*.
 
 The graph is one `<Svg>` per commit row, beside that row's `Button`. `drawGraph` produces shapes with `top`/`bottom` pixel spans; `graphRowSvg(drawing, i)` filters the shapes crossing row *i* and emits a standalone SVG with `viewBox="0 i*26 width 26"`. The image's height sets the row height, so no cell→pixel assumption exists, and a long edge appears in every row it crosses — adjacent pages line up.
 
 Diffs use the host's `Code` element with `format="diff"`, so highlighting, wrapping and theme come from the host rather than from a reimplementation. `wrap="wrap"` keeps a long line readable instead of cutting its end, and the patch is cut *between* hunks when it is cut at all: a hunk cut in half parses as no hunks, which drops the whole drawing back to plain uncoloured text.
-
-The diff sits in a Box capped at what the window has left (`scroll.bodyRows` less the pane's chrome, the commit box and, stacked, the list) with `overflow="hidden"`. The cap clips the *drawing*, not the source: the whole patch still reaches `Code`, so gutters and colouring survive. `diffExpanded` lifts the cap on one press. This is what keeps a long patch from pushing the commit box out of the window.
 
 ### Language
 
@@ -186,7 +194,9 @@ The pane root claims the body's window with `minHeight={scroll.bodyRows}` and th
 |---|---|---|
 | No hunk-level staging | The desktop table has no per-line selection or range primitive; `Code` renders, it does not edit | Whole-file staging: the ticked set, or one list’s visible paths |
 | No shift/cmd-click | `UiPressArgument` carries no modifier state | A per-row checkbox is the multi-select; ticks span sections |
-| No right-click menu on a pane row | `ContextMenu` props name transcript content (`row`, `link`, `selection`, `code`), never an element inside a plugin pane | Press a row to open its action panel |
+| No right-click menu on a pane row | `ContextMenu` props name transcript content (`row`, `link`, `selection`, `code`), never an element inside a plugin pane (checked against the 2.1.339 API) | A ref row's name or `⋯` opens its menu in place |
+| No floating popover | `ThemeKey` has no surface token and nothing reads the theme, so an opaque menu would be one colour in both looks | Menus draw in place, on the same translucent inset as every other panel |
+| A long change list still pushes the commit box down | A desktop pane scrolls its whole tree; `overflowY="scroll"` is terminal-only | Groups fold (`fold:<group>`); the filter appears from nine changes |
 | No inline conflict editor | Same: no editable text surface with per-line control | Base/Ours/Theirs/Working views; the user edits in their editor, then stages |
 | Change lists cap at 200 rows per section | Keeps the tree small enough to redraw quickly | A "+N more — narrow the filter" line, never a silent cut |
 | Commit detail caps at 2000 files | Same | `isTruncated` shown |
